@@ -93,7 +93,8 @@ function NimbusAppContent({ settings }: NimbusAppContentProps) {
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [paletteMounted, setPaletteMounted] = useState(false);
-  const [statusBanner, setStatusBanner] = useState<string | StatusBannerConfig | null>(null);
+  const [statusBanner, setStatusBanner] = useState<(StatusBannerConfig & { id: number }) | null>(null);
+  const toastSeqRef = useRef(0);
   const prevTodayCareerStatusRef = useRef<{ date: string; status: CareerDayStatus } | null>(null);
   const cutoffToastShownDatesRef = useRef<Set<string>>(new Set());
   const lastSyncedTodayRef = useRef<string | null>(null);
@@ -258,22 +259,44 @@ function NimbusAppContent({ settings }: NimbusAppContentProps) {
     scheduleIdleAppWarmup();
   }, [isOnboarded]);
 
+  const showToast = useCallback((msg: string | StatusBannerConfig) => {
+    toastSeqRef.current += 1;
+    const normalized: StatusBannerConfig = typeof msg === 'string' ? { message: msg } : msg;
+    setStatusBanner({ ...normalized, id: toastSeqRef.current });
+  }, []);
+
+  // Automatically clear non-actionable status toasts (log confirmations, etc.) after a few seconds
+  useEffect(() => {
+    if (!statusBanner) return;
+    const delay =
+      statusBanner.autoDismissMs !== undefined
+        ? statusBanner.autoDismissMs
+        : statusBanner.actionLabel
+          ? null
+          : APP_CONFIG.toastAutoDismissMs;
+    if (delay === null || delay <= 0) return;
+    const timerId = globalThis.setTimeout(() => {
+      setStatusBanner((current) => (current?.id === statusBanner.id ? null : current));
+    }, delay);
+    return () => globalThis.clearTimeout(timerId);
+  }, [statusBanner]);
+
   // Consume #connect=<token> URL hash on startup and hashchange, store token in db.secrets, strip hash, verify /v1/health
   useEffect(() => {
     const handleConnectHash = () => {
       void consumeConnectHashOnStartup().then((res) => {
         if (!res.handled) return;
         if (res.connected && res.toastMessage) {
-          setStatusBanner(res.toastMessage);
+          showToast(res.toastMessage);
         } else if (res.error) {
-          setStatusBanner(res.error);
+          showToast(res.error);
         }
       });
     };
     handleConnectHash();
     window.addEventListener('hashchange', handleConnectHash);
     return () => window.removeEventListener('hashchange', handleConnectHash);
-  }, []);
+  }, [showToast]);
 
   // Finalize any expired pendingQuiz days on app open and on local midnight rollover (idempotent)
   useEffect(() => {
@@ -314,10 +337,6 @@ function NimbusAppContent({ settings }: NimbusAppContentProps) {
       globalThis.clearTimeout(timerId);
     };
   }, [isOnboarded, today]);
-
-  const showToast = useCallback((msg: string | StatusBannerConfig) => {
-    setStatusBanner(msg);
-  }, []);
 
   const openCommandPalette = useCallback(() => {
     setPaletteMounted(true);

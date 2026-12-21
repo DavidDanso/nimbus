@@ -34,6 +34,8 @@ export interface StatusBannerConfig {
   actionLabel?: string;
   onAction?: () => void;
   testId?: string;
+  /** Override auto-dismiss duration in ms; null or 0 keeps the toast open until dismissed. */
+  autoDismissMs?: number | null;
 }
 
 interface AppShellProps {
@@ -546,56 +548,59 @@ export function AppShell({
           )}
         </AnimatePresence>
 
-        {statusBanner && (() => {
-          const bannerObj: StatusBannerConfig =
-            typeof statusBanner === 'string'
-              ? { message: statusBanner }
-              : statusBanner;
-          return (
-            <motion.div
-              key={`status-${bannerObj.message}`}
-              role="status"
-              aria-live="polite"
-              data-testid={bannerObj.testId ?? 'status-toast'}
-              initial={level !== 'off' ? { opacity: 0, y: -6 } : false}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: MOTION_DURATIONS.fast, ease: MOTION_EASINGS.out }}
-              className="pointer-events-auto flex items-center justify-between gap-3 rounded-[var(--radius-card)] border px-4 py-2.5 text-sm"
-              style={{
-                backgroundColor: 'var(--bg-elevated)',
-                borderColor: 'var(--border-strong)',
-                color: 'var(--text-primary)',
-                boxShadow: 'var(--shadow-md)',
-              }}
-            >
-              <span className="min-w-0 flex-1 break-words">{bannerObj.message}</span>
-              <div className="flex items-center gap-2.5 shrink-0">
-                {bannerObj.actionLabel && bannerObj.onAction && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      bannerObj.onAction?.();
-                      onDismissBanner?.();
-                    }}
-                    className="btn-ink compact-target px-2.5 py-1 text-xs font-semibold shrink-0"
-                  >
-                    {bannerObj.actionLabel}
-                  </button>
-                )}
-                {onDismissBanner && (
-                  <button
-                    type="button"
-                    onClick={onDismissBanner}
-                    className="compact-target text-xs font-medium underline underline-offset-2 shrink-0"
-                    style={{ color: 'var(--accent-text)' }}
-                  >
-                    Dismiss
-                  </button>
-                )}
-              </div>
-            </motion.div>
-          );
-        })()}
+        <AnimatePresence>
+          {statusBanner && (() => {
+            const bannerObj: StatusBannerConfig =
+              typeof statusBanner === 'string'
+                ? { message: statusBanner }
+                : statusBanner;
+            return (
+              <motion.div
+                key={`status-${bannerObj.message}`}
+                role="status"
+                aria-live="polite"
+                data-testid={bannerObj.testId ?? 'status-toast'}
+                initial={level !== 'off' ? { opacity: 0, y: -6 } : false}
+                animate={{ opacity: 1, y: 0 }}
+                exit={level !== 'off' ? { opacity: 0, y: -6 } : undefined}
+                transition={{ duration: MOTION_DURATIONS.fast, ease: MOTION_EASINGS.out }}
+                className="pointer-events-auto flex items-center justify-between gap-3 rounded-[var(--radius-card)] border px-4 py-2.5 text-sm"
+                style={{
+                  backgroundColor: 'var(--bg-elevated)',
+                  borderColor: 'var(--border-strong)',
+                  color: 'var(--text-primary)',
+                  boxShadow: 'var(--shadow-md)',
+                }}
+              >
+                <span className="min-w-0 flex-1 break-words">{bannerObj.message}</span>
+                <div className="flex items-center gap-2.5 shrink-0">
+                  {bannerObj.actionLabel && bannerObj.onAction && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        bannerObj.onAction?.();
+                        onDismissBanner?.();
+                      }}
+                      className="btn-ink compact-target px-2.5 py-1 text-xs font-semibold shrink-0"
+                    >
+                      {bannerObj.actionLabel}
+                    </button>
+                  )}
+                  {onDismissBanner && (
+                    <button
+                      type="button"
+                      onClick={onDismissBanner}
+                      className="compact-target text-xs font-medium underline underline-offset-2 shrink-0"
+                      style={{ color: 'var(--accent-text)' }}
+                    >
+                      Dismiss
+                    </button>
+                  )}
+                </div>
+              </motion.div>
+            );
+          })()}
+        </AnimatePresence>
       </div>
 
       {/* Main Content */}

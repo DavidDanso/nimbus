@@ -181,6 +181,9 @@ export const APP_CONFIG = {
     contentPost: 1,
   } as WeeklyTargets,
 
+  /** Auto-dismiss duration (ms) for informational status toasts (log confirmations, etc.). */
+  toastAutoDismissMs: 3500,
+
   /** Number of days between gentle local JSON backup reminders (configurable in Settings). */
   backupReminderDays: 7,
   backupReminderOptions: [7, 14, 30] as readonly number[],
