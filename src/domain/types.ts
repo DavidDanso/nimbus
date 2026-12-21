@@ -177,6 +177,8 @@ export interface Settings {
   theme: ThemePreference;
   motionLevel?: MotionLevel;
   sound: boolean; // off by default
+  /** Studio soundscape during the Money Close-Day vault ritual (default true when omitted). */
+  closeDaySound?: boolean;
   xp: number;
   level: 1 | 2 | 3 | 4 | 5;
   lastBackupAt: string | null; // YYYY-MM-DD

@@ -272,6 +272,15 @@ export function validateBackupJson(rawText: string): BackupValidationResult {
       error: 'Backup settings record has an invalid aiQuizBannerDismissed value.',
     };
   }
+  if (
+    firstSettings.closeDaySound !== undefined &&
+    typeof firstSettings.closeDaySound !== 'boolean'
+  ) {
+    return {
+      ok: false,
+      error: 'Backup settings record has an invalid closeDaySound value.',
+    };
+  }
 
   // Validate categories
   for (const cat of tables.categories as unknown[]) {

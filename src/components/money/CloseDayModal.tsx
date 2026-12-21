@@ -1,13 +1,15 @@
 import { Suspense, lazy, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { CheckCircle2, Lock, Scale, ShieldCheck } from 'lucide-react';
+import { CheckCircle2, Lock, Scale, ShieldCheck, Volume2, VolumeX } from 'lucide-react';
 import { Dialog } from '../ui/Dialog';
+import { APP_CONFIG } from '../../config/app-config';
 import { db } from '../../db/database';
 import { closeMoneyDay } from '../../db/money-actions';
 import type { ProgressionSyncResult } from '../../db/progression-actions';
 import { CURRENCY_MAP, formatMoney } from '../../domain/currencies';
 import { formatDateWithYear } from '../../domain/dates';
 import { useToday } from '../../hooks/useToday';
+import { primeCloseDayAudio } from '../../motion/close-day-sound';
 import {
   computeDayTotalsForCurrency,
   computeWalletCheck,
@@ -44,13 +46,26 @@ export function CloseDayModal({ open, date, onClose, onClosed }: CloseDayModalPr
   const [closedResult, setClosedResult] = useState<{
     day: MoneyDay;
     walletCheck: WalletCheckResult | null;
+    xpAwarded: number;
   } | null>(null);
+
+  const closeDaySoundEnabled = settings?.closeDaySound !== false;
+
+  const toggleCloseDaySound = () => {
+    const next = !closeDaySoundEnabled;
+    if (next) {
+      primeCloseDayAudio();
+    }
+    void db.settings.update('default', { closeDaySound: next });
+  };
 
   useEffect(() => {
     if (!open) {
       setClosedResult(null);
       return;
     }
+    // Preload the lazy ritual chunk while the user reviews their summary so Close Day starts instantaneously
+    void import('./CloseDayRitual');
     setActualInput(day?.closingBalance !== null && day?.closingBalance !== undefined ? String(day.closingBalance) : '');
     setSurplusMode('log_income');
     setError(null);
@@ -114,6 +129,11 @@ export function CloseDayModal({ open, date, onClose, onClosed }: CloseDayModalPr
       }
     }
 
+    // Unlock Web Audio synchronously inside the user's click gesture before async IndexedDB save
+    if (closeDaySoundEnabled) {
+      primeCloseDayAudio();
+    }
+
     setSaving(true);
     try {
       const result = await closeMoneyDay({
@@ -124,8 +144,11 @@ export function CloseDayModal({ open, date, onClose, onClosed }: CloseDayModalPr
         previousClosingBalance: prevBalance?.closingBalance ?? null,
         surplusMode,
       });
+      const xpAwarded =
+        APP_CONFIG.progression.xpAwards.moneyDayClosed +
+        (result.day.isNoSpend ? APP_CONFIG.progression.xpAwards.moneyNoSpendBonus : 0);
       onClosed?.(result.day, result.walletCheck, result.progression);
-      setClosedResult(result);
+      setClosedResult({ ...result, xpAwarded });
     } catch (err) {
       setError(
         err instanceof Error && err.message
@@ -161,26 +184,46 @@ export function CloseDayModal({ open, date, onClose, onClosed }: CloseDayModalPr
       maxWidthClass="max-w-[540px]"
       footer={
         !closedResult && !isAlreadyClosed && isToday ? (
-          <div className="flex flex-wrap items-center justify-end gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <button
               type="button"
-              onClick={onClose}
-              className="btn-tactile min-h-[44px] rounded-[var(--radius-control)] border px-4 py-2 text-sm font-medium"
+              onClick={toggleCloseDaySound}
+              aria-pressed={closeDaySoundEnabled}
+              className="btn-tactile inline-flex min-h-[40px] items-center gap-1.5 rounded-[var(--radius-control)] border px-3 py-1.5 text-xs font-medium"
               style={{
                 backgroundColor: 'var(--bg-surface)',
-                borderColor: 'var(--border-strong)',
+                borderColor: 'var(--border-subtle)',
+                color: closeDaySoundEnabled ? 'var(--text-primary)' : 'var(--text-muted)',
               }}
             >
-              Cancel
+              {closeDaySoundEnabled ? (
+                <Volume2 className="h-3.5 w-3.5" aria-hidden="true" />
+              ) : (
+                <VolumeX className="h-3.5 w-3.5" aria-hidden="true" />
+              )}
+              <span>{closeDaySoundEnabled ? 'Sound on' : 'Sound muted'}</span>
             </button>
-            <button
-              type="submit"
-              form="close-day-money-form"
-              disabled={saving}
-              className="btn-ink btn-primary-sheen btn-tactile min-h-[44px] px-4 py-2 text-sm font-semibold disabled:opacity-60"
-            >
-              {saving ? 'Closing…' : 'Close day'}
-            </button>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={onClose}
+                className="btn-tactile min-h-[44px] rounded-[var(--radius-control)] border px-4 py-2 text-sm font-medium"
+                style={{
+                  backgroundColor: 'var(--bg-surface)',
+                  borderColor: 'var(--border-strong)',
+                }}
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                form="close-day-money-form"
+                disabled={saving}
+                className="btn-ink btn-primary-sheen btn-tactile min-h-[44px] px-4 py-2 text-sm font-semibold disabled:opacity-60"
+              >
+                {saving ? 'Closing…' : 'Close day'}
+              </button>
+            </div>
           </div>
         ) : undefined
       }
@@ -188,12 +231,19 @@ export function CloseDayModal({ open, date, onClose, onClosed }: CloseDayModalPr
       {open && closedResult ? (
         <Suspense
           fallback={
-            <div className="py-6 text-center text-xs" style={{ color: 'var(--text-muted)' }}>
-              Day sealed.
+            <div className="flex min-h-[390px] items-center justify-center text-xs" style={{ color: 'var(--text-muted)' }}>
+              Sealing day…
             </div>
           }
         >
-          <CloseDayRitual day={closedResult.day} onDone={onClose} />
+          <CloseDayRitual
+            day={closedResult.day}
+            walletCheck={closedResult.walletCheck}
+            xpAwarded={closedResult.xpAwarded}
+            soundEnabled={closeDaySoundEnabled}
+            onToggleSound={toggleCloseDaySound}
+            onDone={onClose}
+          />
         </Suspense>
       ) : isAlreadyClosed || !isToday ? (
         <div className="space-y-4">

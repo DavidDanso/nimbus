@@ -645,10 +645,8 @@ function NimbusAppContent({ settings }: NimbusAppContentProps) {
         date={closeDayState.date}
         onClose={() => setCloseDayState((s) => ({ ...s, open: false }))}
         onClosed={(closedDay, walletCheck, progression) => {
-          const celebrated = celebrateProgression(progression, '[data-confetti-origin="money"]');
-          if (!celebrated) {
-            playSubtleSound(soundEnabled, 'save');
-          }
+          // CloseDayRitual owns the signature vault-seal soundscape directly; only fire milestone celebration if earned.
+          celebrateProgression(progression, '[data-confetti-origin="money"]');
 
           const totals = computeDayTotals(closedDay);
           if (closedDay.isNoSpend) {
