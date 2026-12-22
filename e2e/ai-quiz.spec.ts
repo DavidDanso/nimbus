@@ -74,6 +74,39 @@ async function completeOnboarding(page: Page, dailyHours?: string): Promise<void
   await page.getByRole('button', { name: /Confirm & open Nimbus/i }).click();
   await expect(page).toHaveURL(/\/$/);
   await expect(page.getByRole('heading', { name: /Money Today/i })).toBeVisible();
+
+  // Anchor goal creation to 09:00 local and cutoff to 23:00 so tests run reliably after 21:00
+  await page.evaluate(async () => {
+    await new Promise<void>((resolve, reject) => {
+      const req = indexedDB.open('nimbus_db');
+      req.onerror = () => reject(req.error);
+      req.onsuccess = () => {
+        const idb = req.result;
+        const tx = idb.transaction(['goals', 'settings'], 'readwrite');
+        const gStore = tx.objectStore('goals');
+        const sStore = tx.objectStore('settings');
+        const getGoals = gStore.getAll();
+        getGoals.onsuccess = () => {
+          const now = new Date();
+          const morning = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 9, 0, 0).toISOString();
+          for (const g of getGoals.result) {
+            gStore.put({ ...g, createdAt: morning });
+          }
+        };
+        const getSetting = sStore.get('default');
+        getSetting.onsuccess = () => {
+          if (getSetting.result) {
+            sStore.put({ ...getSetting.result, careerCutoffTime: '23:00' });
+          }
+        };
+        tx.oncomplete = () => {
+          idb.close();
+          resolve();
+        };
+        tx.onerror = () => reject(tx.error);
+      };
+    });
+  });
 }
 
 test.describe('AI Quiz (v1.7.0) — End-to-End Verification', () => {
@@ -428,6 +461,7 @@ test.describe('AI Quiz (v1.7.0) — End-to-End Verification', () => {
     const nextBox = await dialog.getByTestId('quiz-next-btn').boundingBox();
     expect(nextBox).not.toBeNull();
     expect(nextBox!.height).toBeGreaterThanOrEqual(44);
+    await expect(dialog.getByTestId('quiz-phone-edit-topics')).toBeVisible();
 
     // Ignore Chromium's expected network status console logs from the intentionally mocked 502/429 responses
     telemetry.consoleErrors = telemetry.consoleErrors.filter(
@@ -463,6 +497,22 @@ test.describe('AI Quiz (v1.7.0) — End-to-End Verification', () => {
     await expect(dialog.getByTestId('quiz-question-stage')).toBeVisible();
     await expect(dialog.getByTestId('quiz-topic-chip')).toContainText('VPC and Subnets');
     expect(mock.generateCalls).toBe(1);
+
+    // Desktop rail "Edit topics & notes" button must stay strictly above the modal footer (never obscured)
+    const railEditBtn = dialog.getByTestId('quiz-rail-edit-topics');
+    const modalFooter = dialog.getByTestId('blind-modal-footer');
+    await expect(railEditBtn).toBeVisible();
+    const editBox = await railEditBtn.boundingBox();
+    const footerBox = await modalFooter.boundingBox();
+    expect(editBox).not.toBeNull();
+    expect(footerBox).not.toBeNull();
+    expect(editBox!.y + editBox!.height).toBeLessThanOrEqual(footerBox!.y + 1);
+    const editHitOk = await railEditBtn.evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      const topEl = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+      return Boolean(topEl && (topEl === el || el.contains(topEl)));
+    });
+    expect(editHitOk).toBe(true);
 
     // Click Back ("Edit topics") on Q1 -> returns to wrap-up!
     const backBtn = dialog.getByTestId('quiz-back-btn');

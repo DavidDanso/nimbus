@@ -488,13 +488,30 @@ export function QuizStagePanel({
     }
   };
 
+  const handleEditTopicsClick = () => {
+    if (!onBackToEdit) return;
+    if (currentQuestion) {
+      const ans = state.answers[currentQuestion.id];
+      void flushAutosaveNow(
+        currentQuestion.id,
+        ans?.dontKnow ? '' : (ans?.answer ?? ''),
+        Boolean(ans?.dontKnow)
+      ).finally(() => onBackToEdit());
+    } else {
+      onBackToEdit();
+    }
+  };
+
   return (
-    <div className="ul-body px-4 pt-3 pb-0 sm:px-6 sm:pt-4" data-testid="quiz-stage-panel">
+    <div
+      className="ul-body overflow-hidden px-4 pt-3 pb-0 sm:px-6 sm:pt-4"
+      data-testid="quiz-stage-panel"
+    >
       <div aria-live="polite" className="visually-hidden" data-testid="quiz-aria-live">
         {announcement}
       </div>
 
-      {/* Tablet / Mobile Compact Progress Header */}
+      {/* Tablet Compact Progress Header */}
       <div className="ul-tablet-stepper" data-testid="quiz-tablet-progress">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
@@ -509,42 +526,78 @@ export function QuizStagePanel({
             )}
           </div>
           {!isGradingView && (
-            <button
-              type="button"
-              onClick={onDoLater}
-              className="inline-flex min-h-[36px] items-center rounded-[var(--radius-control)] border px-2.5 py-1 text-xs font-medium"
-              style={{
-                backgroundColor: 'var(--bg-canvas)',
-                borderColor: 'var(--border-subtle)',
-                color: 'var(--text-secondary)',
-              }}
-            >
-              Do this later
-            </button>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {onBackToEdit && !state.submittedAt && (
+                <button
+                  type="button"
+                  data-testid="quiz-tablet-edit-topics"
+                  onClick={handleEditTopicsClick}
+                  className="inline-flex min-h-[36px] items-center gap-1.5 rounded-[var(--radius-control)] border px-2.5 py-1 text-xs font-medium"
+                  style={{
+                    backgroundColor: 'var(--bg-surface)',
+                    borderColor: 'var(--border-strong)',
+                    color: 'var(--text-primary)',
+                  }}
+                >
+                  <Pencil className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span>Edit topics &amp; notes</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={onDoLater}
+                className="inline-flex min-h-[36px] items-center rounded-[var(--radius-control)] border px-2.5 py-1 text-xs font-medium"
+                style={{
+                  backgroundColor: 'var(--bg-canvas)',
+                  borderColor: 'var(--border-subtle)',
+                  color: 'var(--text-secondary)',
+                }}
+              >
+                Do this later
+              </button>
+            </div>
           )}
         </div>
       </div>
 
       <div className="ul-phone-progress" data-testid="quiz-phone-progress">
-        <div className="flex items-center justify-between gap-2 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
           <span className="font-semibold" style={{ color: 'var(--text-primary)' }}>
             {state.questions.length > 0
-              ? `AI check · Question ${state.currentIndex + 1} of ${state.questions.length}`
+              ? `AI check · Q${state.currentIndex + 1}/${state.questions.length}`
               : 'AI check'}
           </span>
           {!isGradingView && (
-            <button
-              type="button"
-              onClick={onDoLater}
-              className="inline-flex min-h-[36px] items-center rounded-[var(--radius-control)] border px-2.5 py-1 text-xs font-medium"
-              style={{
-                backgroundColor: 'var(--bg-canvas)',
-                borderColor: 'var(--border-subtle)',
-                color: 'var(--text-secondary)',
-              }}
-            >
-              Do this later
-            </button>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {onBackToEdit && !state.submittedAt && (
+                <button
+                  type="button"
+                  data-testid="quiz-phone-edit-topics"
+                  onClick={handleEditTopicsClick}
+                  className="compact-target inline-flex min-h-[36px] items-center gap-1 rounded-[var(--radius-control)] border px-2.5 py-1 text-xs font-medium"
+                  style={{
+                    backgroundColor: 'var(--bg-surface)',
+                    borderColor: 'var(--border-strong)',
+                    color: 'var(--text-primary)',
+                  }}
+                >
+                  <Pencil className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span>Edit topics</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={onDoLater}
+                className="compact-target inline-flex min-h-[36px] items-center rounded-[var(--radius-control)] border px-2.5 py-1 text-xs font-medium"
+                style={{
+                  backgroundColor: 'var(--bg-canvas)',
+                  borderColor: 'var(--border-subtle)',
+                  color: 'var(--text-secondary)',
+                }}
+              >
+                Do later
+              </button>
+            </div>
           )}
         </div>
         {state.questions.length > 0 && (
@@ -674,18 +727,7 @@ export function QuizStagePanel({
           <button
             type="button"
             data-testid="quiz-rail-edit-topics"
-            onClick={() => {
-              if (currentQuestion) {
-                const ans = state.answers[currentQuestion.id];
-                void flushAutosaveNow(
-                  currentQuestion.id,
-                  ans?.dontKnow ? '' : (ans?.answer ?? ''),
-                  Boolean(ans?.dontKnow)
-                ).finally(() => onBackToEdit());
-              } else {
-                onBackToEdit();
-              }
-            }}
+            onClick={handleEditTopicsClick}
             className="shrink-0 flex w-full items-center justify-center gap-1.5 rounded-[var(--radius-control)] border px-2.5 py-2 text-[11px] font-medium transition-colors hover:opacity-90"
             style={{
               backgroundColor: 'var(--bg-surface)',
@@ -711,9 +753,9 @@ export function QuizStagePanel({
         )}
       </aside>
 
-      {/* Main Content Column */}
-      <div className="ul-content">
-        <div className="ul-step-scroll pr-1">
+      {/* Main Content Column (uses ul-step-column so container queries & scroll pinning stay bounded above the footer) */}
+      <div className="ul-step-column">
+        <div className="scroll-shadow-y flex-1 min-h-0 pr-1">
           {/* GENERATING STATE */}
           {isGeneratingView && (
             <section className="space-y-4 py-2" data-testid="quiz-generating-state">
