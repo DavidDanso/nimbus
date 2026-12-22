@@ -19,6 +19,7 @@ import {
   findDuplicateQuestionEntries,
   normalizeTopicKey,
 } from './similarity.mjs';
+import { findOutOfScopeQuestionLeaks } from './scope-guard.mjs';
 
 const MAX_BODY_BYTES = 24 * 1024;
 const MAX_QUESTIONS_TOTAL = 8;
@@ -168,8 +169,8 @@ function validateQuestionsRequest(body) {
   if (typeof body.date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(body.date)) {
     return { ok: false, error: 'Invalid or missing date (YYYY-MM-DD).' };
   }
-  if (!Array.isArray(body.topics) || body.topics.length === 0 || body.topics.length > 4) {
-    return { ok: false, error: 'topics must be a non-empty array of at most 4 topics.' };
+  if (!Array.isArray(body.topics) || body.topics.length === 0 || body.topics.length > MAX_QUESTIONS_TOTAL) {
+    return { ok: false, error: `topics must be a non-empty array of at most ${MAX_QUESTIONS_TOTAL} topics.` };
   }
 
   let totalCount = 0;
@@ -217,6 +218,7 @@ function validateQuestionsRequest(body) {
       skillTag: skillTag.slice(0, 60),
       minutes: Math.round(minutes),
       selfRating,
+      explanation: typeof raw.explanation === 'string' ? raw.explanation.trim().slice(0, 400) : '',
       unclear: typeof raw.unclear === 'string' ? raw.unclear.trim().slice(0, 300) : '',
       count,
       previousTopicPercent:
@@ -235,7 +237,17 @@ function validateQuestionsRequest(body) {
     };
   }
 
-  return { ok: true, data: { date: body.date, topics, totalCount } };
+  const dayTopics = Array.isArray(body.dayTopics)
+    ? body.dayTopics
+        .slice(0, 12)
+        .filter((d) => isRecord(d) && typeof d.topic === 'string' && d.topic.trim())
+        .map((d) => ({
+          topic: String(d.topic).trim().slice(0, 80),
+          skillTag: typeof d.skillTag === 'string' ? d.skillTag.trim().slice(0, 60) : 'Cloud',
+        }))
+    : topics.map((t) => ({ topic: t.topic, skillTag: t.skillTag }));
+
+  return { ok: true, data: { date: body.date, topics, dayTopics, totalCount } };
 }
 
 function validateGradeRequest(body) {
@@ -487,6 +499,7 @@ export function createQuizHandler({
         const prompt = buildQuestionGenerationPrompt({
           date: validated.data.date,
           topicsWithAngles,
+          dayTopics: validated.data.dayTopics,
         });
 
         const initial = await callGeminiJson({
@@ -505,38 +518,73 @@ export function createQuizHandler({
         let finalTopics = initial.data.topics;
         let usedModel = initial.model;
 
-        // Enforce uniqueness in code + up to 2 repair rounds for duplicate stems
+        // Enforce uniqueness + strict closed-scope leak guard in code (up to 2 repair rounds)
         const priorStemsByTopic = new Map(
           topicsWithAngles.map((t) => [t.topicKey, t.history.map((h) => h.stem).filter(Boolean)])
         );
         const topicMetaByKey = new Map(topicsWithAngles.map((t) => [t.topicKey, t]));
+        const dayScopeTexts = [
+          ...validated.data.dayTopics.flatMap((d) => [d.topic, d.skillTag]),
+          ...topicsWithAngles.flatMap((t) => [t.topic, t.skillTag, t.explanation, t.unclear]),
+        ];
         let repairRounds = 0;
 
         for (let round = 0; round < MAX_REPAIR_ROUNDS; round += 1) {
           const dups = findDuplicateQuestionEntries(finalTopics, priorStemsByTopic, SIMILARITY_THRESHOLD);
-          if (dups.length === 0) break;
+          const leaks = findOutOfScopeQuestionLeaks(finalTopics, dayScopeTexts);
+
+          if (dups.length === 0 && leaks.length === 0) break;
           repairRounds += 1;
 
-          const replacementsReq = dups.map((d) => {
-            const meta = topicMetaByKey.get(d.topicKey);
+          // Merge duplicate and out-of-scope flags per question ID
+          const flaggedById = new Map();
+          for (const d of dups) {
+            flaggedById.set(d.question.id, {
+              topicKey: d.topicKey,
+              question: d.question,
+              duplicateReason: true,
+              leakedTerms: [],
+            });
+          }
+          for (const l of leaks) {
+            const existing = flaggedById.get(l.question.id);
+            if (existing) {
+              existing.leakedTerms = l.leakedTerms;
+            } else {
+              flaggedById.set(l.question.id, {
+                topicKey: l.topicKey,
+                question: l.question,
+                duplicateReason: false,
+                leakedTerms: l.leakedTerms,
+              });
+            }
+          }
+
+          const replacementsReq = Array.from(flaggedById.values()).map((entry) => {
+            const meta = topicMetaByKey.get(entry.topicKey);
             const existingTexts =
               finalTopics
-                .find((ft) => ft.topicKey === d.topicKey)
+                .find((ft) => ft.topicKey === entry.topicKey)
                 ?.questions.map((q) => q.text) ?? [];
             return {
-              id: d.question.id,
-              topicKey: d.topicKey,
-              topic: meta?.topic ?? d.topicKey,
+              id: entry.question.id,
+              topicKey: entry.topicKey,
+              topic: meta?.topic ?? entry.topicKey,
               skillTag: meta?.skillTag ?? 'Cloud',
-              angle: d.question.angle,
-              rejectedText: d.question.text,
-              forbiddenStems: [...(priorStemsByTopic.get(d.topicKey) ?? []), ...existingTexts].slice(0, 45),
+              explanation: meta?.explanation ?? '',
+              unclear: meta?.unclear ?? '',
+              angle: entry.question.angle,
+              rejectedText: entry.question.text,
+              duplicateReason: entry.duplicateReason,
+              leakedTerms: entry.leakedTerms,
+              forbiddenStems: [...(priorStemsByTopic.get(entry.topicKey) ?? []), ...existingTexts].slice(0, 45),
             };
           });
 
           const repairPrompt = buildQuestionRepairPrompt({
             date: validated.data.date,
             replacements: replacementsReq,
+            dayTopics: validated.data.dayTopics,
           });
 
           try {

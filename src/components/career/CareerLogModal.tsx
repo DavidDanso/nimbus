@@ -412,6 +412,8 @@ export function CareerLogModal({
           deadlineAt: existingDay.pendingDeadlineAt ?? new Date().toISOString(),
         };
         setEntries(existingDay.entries ?? []);
+        setTomorrowTask(existingDay.tomorrowTask ?? '');
+        setFocusTopics(existingDay.focusTopics ?? []);
         setActiveQuizSession(restoredSession);
         setStep('quiz');
         setDraftStatus('none');
@@ -1217,6 +1219,11 @@ export function CareerLogModal({
             session={activeQuizSession}
             goal={goal}
             blockPaste={blockPaste}
+            soundEnabled={settingsRecord?.closeDaySound !== false}
+            onBackToEdit={() => {
+              setStepError(null);
+              goToStep('wrapup', -1);
+            }}
             onDoLater={() => {
               onClose();
             }}

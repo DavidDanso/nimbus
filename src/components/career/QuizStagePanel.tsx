@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
 import {
   AlertCircle,
   ArrowLeft,
@@ -6,8 +7,10 @@ import {
   Check,
   HelpCircle,
   Lock,
+  Pencil,
   RefreshCw,
   Send,
+  Sparkles,
 } from 'lucide-react';
 import { Skeleton } from '../ui/Skeleton';
 import { StatusChip } from '../ui/StatusChip';
@@ -23,12 +26,34 @@ import {
   quizSessionReducer,
 } from '../../domain/quiz/session-machine';
 import type { Goal, GoalDay, QuizSession } from '../../domain/types';
+import { playSubtleSound } from '../../hooks/useSound';
+import { useMotionLevel } from '../../motion/MotionProvider';
+import { MOTION_DURATIONS, MOTION_EASINGS } from '../../motion/tokens';
 import { useOnlineStatus } from '../../utils/offline';
+
+const ANGLE_LABELS: Record<string, string> = {
+  failure_scenario: 'Failure scenario',
+  troubleshooting: 'Troubleshooting',
+  misconfiguration: 'Misconfiguration',
+  step_by_step: 'Step-by-step',
+  security_implication: 'Security',
+  compare_alternative: 'Design tradeoff',
+  scaling_scenario: 'Scaling',
+  cost_vs_performance: 'Efficiency',
+};
+
+const GENERATING_PHASES = [
+  "Locking strictly to today's studied topics…",
+  'Calibrating 5–7/10 cloud engineering scenarios…',
+  'Checking for zero unstudied concept leaks…',
+];
 
 export interface QuizStagePanelProps {
   session: QuizSession;
   goal: Goal;
   blockPaste: boolean;
+  soundEnabled?: boolean;
+  onBackToEdit?: () => void;
   onDoLater: () => void;
   onGraded: (result: {
     goalDay: GoalDay;
@@ -42,11 +67,14 @@ export function QuizStagePanel({
   session,
   goal,
   blockPaste,
+  soundEnabled = true,
+  onBackToEdit,
   onDoLater,
   onGraded,
   onOpenSettings,
 }: QuizStagePanelProps) {
   const isOnline = useOnlineStatus();
+  const { level: motionLevel } = useMotionLevel();
   const [state, dispatch] = useReducer(
     quizSessionReducer,
     session,
@@ -57,6 +85,8 @@ export function QuizStagePanel({
       })
   );
   const [stillWorking, setStillWorking] = useState(false);
+  const [genPhaseIndex, setGenPhaseIndex] = useState(0);
+  const [slideDir, setSlideDir] = useState<1 | -1>(1);
   const [pasteNotice, setPasteNotice] = useState(false);
   const [announcement, setAnnouncement] = useState('');
 
@@ -66,7 +96,7 @@ export function QuizStagePanel({
   const generatingRef = useRef(false);
   const gradingRef = useRef(false);
   const prevOnlineRef = useRef(isOnline);
-  const hydratedSessionIdRef = useRef<string | null>(session.id);
+  const hydratedSessionKeyRef = useRef<string | null>(`${session.id}:${session.updatedAt}`);
   const pendingDraftRef = useRef<Record<string, { answer: string; dontKnow: boolean }>>(
     Object.fromEntries(
       Object.entries(session.answers).map(([qid, entry]) => [
@@ -76,17 +106,30 @@ export function QuizStagePanel({
     )
   );
 
-  // Hydrate reducer whenever a new session ID opens
+  // Hydrate reducer whenever a new or regenerated session opens
+  const sessionKey = `${session.id}:${session.updatedAt}`;
   useEffect(() => {
-    if (hydratedSessionIdRef.current !== session.id) {
-      hydratedSessionIdRef.current = session.id;
+    if (hydratedSessionKeyRef.current !== sessionKey) {
+      hydratedSessionKeyRef.current = sessionKey;
       dispatch({ type: 'HYDRATE', session });
       pendingDraftRef.current = {};
       for (const [qid, entry] of Object.entries(session.answers)) {
         pendingDraftRef.current[qid] = { answer: entry.answer, dontKnow: entry.dontKnow };
       }
     }
-  }, [session]);
+  }, [session, sessionKey]);
+
+  // Rotate calm cloud-engineering status captions while generating
+  useEffect(() => {
+    if (state.status !== 'generating') {
+      setGenPhaseIndex(0);
+      return;
+    }
+    const id = window.setInterval(() => {
+      setGenPhaseIndex((idx) => (idx + 1) % GENERATING_PHASES.length);
+    }, 2600);
+    return () => window.clearInterval(id);
+  }, [state.status]);
 
   // "Still working..." calm text after 12s during generation
   useEffect(() => {
@@ -133,6 +176,7 @@ export function QuizStagePanel({
     try {
       const res = await requestQuizQuestionsForSession(session.id);
       if (res.ok) {
+        playSubtleSound(soundEnabled, 'quiz-ready');
         dispatch({
           type: 'GENERATE_SUCCESS',
           questions: res.session.questions,
@@ -164,7 +208,7 @@ export function QuizStagePanel({
   }, [session.id, state.questions.length]);
 
   useEffect(() => {
-    if (hydratedSessionIdRef.current !== session.id) return;
+    if (hydratedSessionKeyRef.current !== sessionKey) return;
     if (
       state.status === 'idle' &&
       state.questions.length === 0 &&
@@ -173,7 +217,7 @@ export function QuizStagePanel({
     ) {
       void runGeneration();
     }
-  }, [session.id, session.questions.length, state.status, state.questions.length, runGeneration]);
+  }, [sessionKey, session.questions.length, state.status, state.questions.length, runGeneration]);
 
   // Automatic retry ONLY when browser transitions from offline -> online while waiting on generation
   useEffect(() => {
@@ -324,22 +368,54 @@ export function QuizStagePanel({
       Boolean(ans?.dontKnow)
     );
     if (state.currentIndex >= state.questions.length - 1) {
+      playSubtleSound(soundEnabled, 'quiz-submit');
       void handleSubmitAll();
     } else {
+      setSlideDir(1);
+      playSubtleSound(soundEnabled, 'quiz-step');
       dispatch({ type: 'GO_NEXT' });
     }
-  }, [currentQuestion, flushAutosaveNow, handleSubmitAll, state.answers, state.currentIndex, state.questions.length]);
+  }, [currentQuestion, flushAutosaveNow, handleSubmitAll, soundEnabled, state.answers, state.currentIndex, state.questions.length]);
 
   const handleGoPrev = useCallback(async () => {
-    if (!currentQuestion || state.currentIndex <= 0) return;
-    const ans = state.answers[currentQuestion.id];
-    await flushAutosaveNow(
-      currentQuestion.id,
-      ans?.dontKnow ? '' : (ans?.answer ?? ''),
-      Boolean(ans?.dontKnow)
-    );
+    if (currentQuestion) {
+      const ans = state.answers[currentQuestion.id];
+      await flushAutosaveNow(
+        currentQuestion.id,
+        ans?.dontKnow ? '' : (ans?.answer ?? ''),
+        Boolean(ans?.dontKnow)
+      );
+    }
+    if (state.currentIndex <= 0) {
+      if (onBackToEdit && !state.submittedAt) {
+        onBackToEdit();
+      }
+      return;
+    }
+    setSlideDir(-1);
+    playSubtleSound(soundEnabled, 'quiz-step');
     dispatch({ type: 'GO_PREV' });
-  }, [currentQuestion, flushAutosaveNow, state.answers, state.currentIndex]);
+  }, [currentQuestion, flushAutosaveNow, onBackToEdit, soundEnabled, state.answers, state.currentIndex, state.submittedAt]);
+
+  const handleJumpToIndex = useCallback(
+    async (targetIdx: number) => {
+      if (targetIdx === state.currentIndex || targetIdx < 0 || targetIdx >= state.questions.length) {
+        return;
+      }
+      if (currentQuestion) {
+        const ans = state.answers[currentQuestion.id];
+        await flushAutosaveNow(
+          currentQuestion.id,
+          ans?.dontKnow ? '' : (ans?.answer ?? ''),
+          Boolean(ans?.dontKnow)
+        );
+      }
+      setSlideDir(targetIdx > state.currentIndex ? 1 : -1);
+      playSubtleSound(soundEnabled, 'quiz-step');
+      dispatch({ type: 'GO_TO_INDEX', index: targetIdx });
+    },
+    [currentQuestion, flushAutosaveNow, soundEnabled, state.answers, state.currentIndex, state.questions.length]
+  );
 
   // Topic progress grouping for the left rail ("Bastion host 1 of 4")
   const topicRailItems = useMemo(() => {
@@ -594,35 +670,96 @@ export function QuizStagePanel({
           )}
         </ol>
 
-        <div
-          className="shrink-0 rounded-[var(--radius-control)] border px-2.5 py-2 text-[11px] flex items-center gap-2"
-          style={{
-            backgroundColor: 'var(--bg-surface)',
-            borderColor: 'var(--border-subtle)',
-            color: 'var(--text-muted)',
-          }}
-        >
-          <Lock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-          <span>Self-assessment sealed</span>
-        </div>
+        {onBackToEdit && !state.submittedAt && !isGradingView ? (
+          <button
+            type="button"
+            data-testid="quiz-rail-edit-topics"
+            onClick={() => {
+              if (currentQuestion) {
+                const ans = state.answers[currentQuestion.id];
+                void flushAutosaveNow(
+                  currentQuestion.id,
+                  ans?.dontKnow ? '' : (ans?.answer ?? ''),
+                  Boolean(ans?.dontKnow)
+                ).finally(() => onBackToEdit());
+              } else {
+                onBackToEdit();
+              }
+            }}
+            className="shrink-0 flex w-full items-center justify-center gap-1.5 rounded-[var(--radius-control)] border px-2.5 py-2 text-[11px] font-medium transition-colors hover:opacity-90"
+            style={{
+              backgroundColor: 'var(--bg-surface)',
+              borderColor: 'var(--border-strong)',
+              color: 'var(--text-primary)',
+            }}
+          >
+            <Pencil className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <span>Edit topics &amp; notes</span>
+          </button>
+        ) : (
+          <div
+            className="shrink-0 rounded-[var(--radius-control)] border px-2.5 py-2 text-[11px] flex items-center gap-2"
+            style={{
+              backgroundColor: 'var(--bg-surface)',
+              borderColor: 'var(--border-subtle)',
+              color: 'var(--text-muted)',
+            }}
+          >
+            <Lock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <span>Locked after submit</span>
+          </div>
+        )}
       </aside>
 
       {/* Main Content Column */}
       <div className="ul-content">
         <div className="ul-step-scroll pr-1">
-          {/* GENERATING SKELETON */}
+          {/* GENERATING STATE */}
           {isGeneratingView && (
             <section className="space-y-4 py-2" data-testid="quiz-generating-state">
-              <div className="space-y-1">
-                <h2 className="nimbus-step-heading font-semibold tracking-tight">
-                  {stillWorking ? 'Still working...' : 'Preparing your questions...'}
-                </h2>
-                <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>
-                  Writing closed-book scenario questions tailored to today&apos;s topics.
-                </p>
+              <div
+                className="relative overflow-hidden rounded-[var(--radius-card)] border p-5"
+                style={{
+                  backgroundColor: 'var(--bg-surface)',
+                  borderColor: 'var(--border-subtle)',
+                }}
+              >
+                <div className="flex items-center gap-3.5">
+                  <div className="relative flex h-11 w-11 shrink-0 items-center justify-center">
+                    {motionLevel !== 'off' && (
+                      <motion.span
+                        aria-hidden="true"
+                        animate={{ rotate: 360 }}
+                        transition={{ repeat: Infinity, duration: 2.2, ease: 'linear' }}
+                        className="absolute inset-0 rounded-full border-2 border-transparent"
+                        style={{
+                          borderTopColor: 'var(--accent-solid)',
+                          borderRightColor: 'var(--spark-aqua)',
+                        }}
+                      />
+                    )}
+                    <span
+                      className="flex h-8 w-8 items-center justify-center rounded-full"
+                      style={{
+                        backgroundColor: 'var(--accent-soft)',
+                        color: 'var(--accent-text)',
+                      }}
+                    >
+                      <Sparkles className="h-4 w-4" aria-hidden="true" />
+                    </span>
+                  </div>
+                  <div className="min-w-0 flex-1 space-y-0.5">
+                    <h2 className="nimbus-step-heading font-semibold tracking-tight">
+                      {stillWorking ? 'Still working...' : 'Preparing your questions...'}
+                    </h2>
+                    <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>
+                      {GENERATING_PHASES[genPhaseIndex]}
+                    </p>
+                  </div>
+                </div>
               </div>
               <div className="space-y-3">
-                <Skeleton className="h-6 w-36" />
+                <Skeleton className="h-6 w-40" />
                 <Skeleton className="h-16 w-full" />
                 <Skeleton className="h-32 w-full" />
               </div>
@@ -670,6 +807,22 @@ export function QuizStagePanel({
                     >
                       <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
                       Retry ({APP_CONFIG.aiQuiz.maxGenerationAttemptsPerDay - state.generationAttempts} left)
+                    </button>
+                  )}
+                  {onBackToEdit && !state.submittedAt && (
+                    <button
+                      type="button"
+                      data-testid="quiz-error-edit-topics"
+                      onClick={onBackToEdit}
+                      className="inline-flex min-h-[44px] items-center gap-1.5 rounded-[var(--radius-control)] border px-3.5 py-2 text-xs font-medium"
+                      style={{
+                        backgroundColor: 'var(--bg-surface)',
+                        borderColor: 'var(--border-strong)',
+                        color: 'var(--text-primary)',
+                      }}
+                    >
+                      <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+                      Edit topics
                     </button>
                   )}
                   {onOpenSettings && (
@@ -756,100 +909,164 @@ export function QuizStagePanel({
           {/* QUESTION ANSWERING STAGE */}
           {isAnsweringView && currentQuestion && (
             <section className="space-y-4 pb-4" data-testid="quiz-question-stage">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span
-                  className="font-mono-num text-xs font-semibold"
-                  style={{ color: 'var(--text-muted)' }}
-                  data-testid="quiz-question-counter"
-                >
-                  Question {state.currentIndex + 1} of {state.questions.length}
-                </span>
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <StatusChip variant="brand" data-testid="quiz-topic-chip">
-                    {currentQuestion.topic}
-                  </StatusChip>
-                  <StatusChip variant="neutral">{currentQuestion.skillTag}</StatusChip>
-                </div>
-              </div>
-
-              <h2
-                ref={questionHeadingRef}
-                tabIndex={-1}
-                data-testid="quiz-question-text"
-                className="text-base sm:text-lg font-semibold leading-snug tracking-tight outline-none break-words"
-                style={{ color: 'var(--text-primary)' }}
+              {/* Interactive Segmented Progress Bar */}
+              <div
+                className="flex items-center gap-1.5"
+                role="tablist"
+                aria-label="Quiz question progress"
               >
-                {currentQuestion.text}
-              </h2>
-
-              <div className="space-y-1.5 p-0.5">
-                <div className="flex flex-wrap items-baseline justify-between gap-2 text-xs">
-                  <label htmlFor={`quiz-answer-${currentQuestion.id}`} className="font-semibold">
-                    Your closed-book answer (2 to 6 sentences)
-                  </label>
-                  <span
-                    className="font-mono-num text-[11px]"
-                    style={{ color: 'var(--text-muted)' }}
-                  >
-                    {answerText.length}/{APP_CONFIG.aiQuiz.maxAnswerInputChars}
-                  </span>
-                </div>
-
-                <textarea
-                  ref={textareaRef}
-                  id={`quiz-answer-${currentQuestion.id}`}
-                  data-testid="quiz-answer-textarea"
-                  rows={5}
-                  disabled={isDontKnow}
-                  maxLength={APP_CONFIG.aiQuiz.maxAnswerInputChars}
-                  value={answerText}
-                  onChange={(e) => handleAnswerChange(e.target.value)}
-                  onPaste={handleBlockedClipboard}
-                  onDrop={handleBlockedClipboard}
-                  onCut={handleBlockedClipboard}
-                  onKeyDown={handleTextareaKeyDown}
-                  placeholder={
-                    isDontKnow
-                      ? 'Marked as "I don\'t know" — click again to type an answer.'
-                      : 'Explain your reasoning in your own words. Press Ctrl+Enter (or Cmd+Enter) to move on.'
-                  }
-                  className="w-full min-w-0 rounded-[var(--radius-control)] border px-3 py-2.5 text-sm leading-relaxed disabled:opacity-60"
-                  style={{
-                    backgroundColor: 'var(--bg-surface)',
-                    borderColor: 'var(--border-strong)',
-                    color: 'var(--text-primary)',
-                  }}
-                />
-
-                <div className="flex flex-wrap items-center justify-between gap-2 text-xs min-h-[20px]">
-                  {pasteNotice ? (
-                    <span
-                      role="status"
-                      data-testid="paste-blocked-notice"
-                      className="font-medium"
-                      style={{ color: 'var(--amber-text)' }}
-                    >
-                      Closed book: paste is off
-                    </span>
-                  ) : isDontKnow ? (
-                    <span style={{ color: 'var(--text-secondary)' }}>
-                      Marked &ldquo;I don&apos;t know&rdquo; (scored 0 and added to Open Questions).
-                    </span>
-                  ) : (
-                    <span style={{ color: 'var(--text-muted)' }}>
-                      {blockPaste
-                        ? 'Closed book: paste is off · Typing and dictation work normally.'
-                        : 'Answers autosave as you type.'}
-                    </span>
-                  )}
-                  <span
-                    className="font-mono-num text-[11px] shrink-0"
-                    style={{ color: 'var(--text-muted)' }}
-                  >
-                    Ctrl/Cmd+Enter
-                  </span>
-                </div>
+                {state.questions.map((q, idx) => {
+                  const ans = state.answers[q.id];
+                  const isActive = idx === state.currentIndex;
+                  const isMarkedDontKnow = Boolean(ans?.dontKnow);
+                  const isAnswered = Boolean(ans && ans.answer.trim().length > 0 && !ans.dontKnow);
+                  const bg = isActive
+                    ? 'var(--accent-solid)'
+                    : isAnswered
+                      ? 'var(--emerald-solid)'
+                      : isMarkedDontKnow
+                        ? 'var(--amber-solid)'
+                        : 'var(--track-inactive)';
+                  return (
+                    <button
+                      key={q.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={isActive}
+                      aria-label={`Jump to question ${idx + 1}: ${q.topic}`}
+                      onClick={() => void handleJumpToIndex(idx)}
+                      className="h-2 flex-1 rounded-full transition-all"
+                      style={{
+                        backgroundColor: bg,
+                        opacity: isActive ? 1 : isAnswered || isMarkedDontKnow ? 0.85 : 0.65,
+                        transform: isActive && motionLevel !== 'off' ? 'scaleY(1.25)' : undefined,
+                      }}
+                    />
+                  );
+                })}
               </div>
+
+              <AnimatePresence mode="wait" initial={false}>
+                <motion.div
+                  key={currentQuestion.id}
+                  initial={
+                    motionLevel !== 'off'
+                      ? { opacity: 0, x: slideDir * 16 }
+                      : false
+                  }
+                  animate={{ opacity: 1, x: 0 }}
+                  exit={
+                    motionLevel !== 'off'
+                      ? { opacity: 0, x: slideDir * -14 }
+                      : undefined
+                  }
+                  transition={{
+                    duration: MOTION_DURATIONS.fast,
+                    ease: MOTION_EASINGS.out,
+                  }}
+                  className="space-y-4"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span
+                      className="font-mono-num text-xs font-semibold"
+                      style={{ color: 'var(--text-muted)' }}
+                      data-testid="quiz-question-counter"
+                    >
+                      Question {state.currentIndex + 1} of {state.questions.length}
+                    </span>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <StatusChip variant="brand" data-testid="quiz-topic-chip">
+                        {currentQuestion.topic}
+                      </StatusChip>
+                      <StatusChip variant="neutral">{currentQuestion.skillTag}</StatusChip>
+                      {currentQuestion.angle && (
+                        <StatusChip variant="spark">
+                          {ANGLE_LABELS[currentQuestion.angle] ?? currentQuestion.angle}
+                        </StatusChip>
+                      )}
+                    </div>
+                  </div>
+
+                  <h2
+                    ref={questionHeadingRef}
+                    tabIndex={-1}
+                    data-testid="quiz-question-text"
+                    className="text-base sm:text-lg font-semibold leading-snug tracking-tight outline-none break-words"
+                    style={{ color: 'var(--text-primary)' }}
+                  >
+                    {currentQuestion.text}
+                  </h2>
+
+                  <div className="space-y-1.5 p-0.5">
+                    <div className="flex flex-wrap items-baseline justify-between gap-2 text-xs">
+                      <label htmlFor={`quiz-answer-${currentQuestion.id}`} className="font-semibold">
+                        Your closed-book answer (2 to 6 sentences)
+                      </label>
+                      <span
+                        className="font-mono-num text-[11px]"
+                        style={{ color: 'var(--text-muted)' }}
+                      >
+                        {answerText.length}/{APP_CONFIG.aiQuiz.maxAnswerInputChars}
+                      </span>
+                    </div>
+
+                    <textarea
+                      ref={textareaRef}
+                      id={`quiz-answer-${currentQuestion.id}`}
+                      data-testid="quiz-answer-textarea"
+                      rows={5}
+                      disabled={isDontKnow}
+                      maxLength={APP_CONFIG.aiQuiz.maxAnswerInputChars}
+                      value={answerText}
+                      onChange={(e) => handleAnswerChange(e.target.value)}
+                      onPaste={handleBlockedClipboard}
+                      onDrop={handleBlockedClipboard}
+                      onCut={handleBlockedClipboard}
+                      onKeyDown={handleTextareaKeyDown}
+                      placeholder={
+                        isDontKnow
+                          ? 'Marked as "I don\'t know" — click again to type an answer.'
+                          : 'Explain your reasoning in your own words. Press Ctrl+Enter (or Cmd+Enter) to move on.'
+                      }
+                      className="w-full min-w-0 rounded-[var(--radius-control)] border px-3 py-2.5 text-sm leading-relaxed disabled:opacity-60"
+                      style={{
+                        backgroundColor: 'var(--bg-surface)',
+                        borderColor: 'var(--border-strong)',
+                        color: 'var(--text-primary)',
+                      }}
+                    />
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs min-h-[20px]">
+                      {pasteNotice ? (
+                        <span
+                          role="status"
+                          data-testid="paste-blocked-notice"
+                          className="font-medium"
+                          style={{ color: 'var(--amber-text)' }}
+                        >
+                          Closed book: paste is off
+                        </span>
+                      ) : isDontKnow ? (
+                        <span style={{ color: 'var(--text-secondary)' }}>
+                          Marked &ldquo;I don&apos;t know&rdquo; (scored 0 and added to Open Questions).
+                        </span>
+                      ) : (
+                        <span style={{ color: 'var(--text-muted)' }}>
+                          {blockPaste
+                            ? 'Closed book: paste is off · Typing and dictation work normally.'
+                            : 'Answers autosave as you type.'}
+                        </span>
+                      )}
+                      <span
+                        className="font-mono-num text-[11px] shrink-0"
+                        style={{ color: 'var(--text-muted)' }}
+                      >
+                        Ctrl/Cmd+Enter
+                      </span>
+                    </div>
+                  </div>
+                </motion.div>
+              </AnimatePresence>
             </section>
           )}
         </div>
@@ -893,7 +1110,7 @@ export function QuizStagePanel({
               <button
                 type="button"
                 data-testid="quiz-back-btn"
-                disabled={state.currentIndex <= 0}
+                disabled={state.currentIndex <= 0 && (!onBackToEdit || Boolean(state.submittedAt))}
                 onClick={() => void handleGoPrev()}
                 className="ul-step4-back inline-flex min-h-[44px] items-center gap-1.5 rounded-[var(--radius-control)] border px-3.5 py-2 text-xs font-medium disabled:opacity-40"
                 style={{
@@ -903,7 +1120,7 @@ export function QuizStagePanel({
                 }}
               >
                 <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
-                Back
+                {state.currentIndex <= 0 && onBackToEdit && !state.submittedAt ? 'Edit topics' : 'Back'}
               </button>
 
               <button

@@ -61,7 +61,10 @@ export type SubtleSoundKind =
   | 'verdict-green'
   | 'verdict-red'
   | 'levelUp'
-  | 'milestone';
+  | 'milestone'
+  | 'quiz-ready'
+  | 'quiz-step'
+  | 'quiz-submit';
 
 function playSoftLowThump(): void {
   const ctx = getAudioContext();
@@ -107,6 +110,24 @@ export function playSubtleSound(
     } else if (kind === 'verdict-red') {
       // Soft low thump for red verdict (very low volume)
       playSoftLowThump();
+    } else if (kind === 'quiz-ready') {
+      // Crisp, warm two-note studio chime when tailored AI quiz questions arrive
+      playToneSequence([
+        { freq: 587.33, delaySec: 0, durationSec: 0.085, gain: 0.026, type: 'sine' },
+        { freq: 880.0, delaySec: 0.075, durationSec: 0.14, gain: 0.03, type: 'triangle' },
+      ]);
+    } else if (kind === 'quiz-step') {
+      // Subtle tactile click-tick when stepping to the next quiz question
+      playToneSequence([
+        { freq: 660, delaySec: 0, durationSec: 0.055, gain: 0.018, type: 'triangle' },
+      ]);
+    } else if (kind === 'quiz-submit') {
+      // Confident ascending triad on submitting all quiz answers
+      playToneSequence([
+        { freq: 523.25, delaySec: 0, durationSec: 0.08, gain: 0.025, type: 'sine' },
+        { freq: 659.25, delaySec: 0.065, durationSec: 0.085, gain: 0.027, type: 'sine' },
+        { freq: 783.99, delaySec: 0.13, durationSec: 0.15, gain: 0.03, type: 'triangle' },
+      ]);
     } else if (kind === 'levelUp') {
       // Short ascending chime on level-up
       playToneSequence([

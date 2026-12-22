@@ -435,4 +435,69 @@ test.describe('AI Quiz (v1.7.0) — End-to-End Verification', () => {
     );
     await assertCleanTelemetry(page, telemetry, '502/429 & 390px mobile layout');
   });
+
+  test('Back button on Q1 returns to wrap-up to edit topics and regenerates tailored questions', async ({
+    page,
+  }) => {
+    test.setTimeout(90_000);
+    const telemetry = await attachTelemetry(page);
+    await page.setViewportSize({ width: 1280, height: 860 });
+    await completeOnboarding(page);
+    const mock = await installMockQuizApi(page, { seedToken: true });
+
+    await page.goto('/career');
+    await page.getByRole('button', { name: /Log career day/i }).click();
+    const dialog = page.locator('dialog[open]');
+
+    await fillUnderstandingEntriesToWrapup(page, dialog, [
+      {
+        skillIndex: 1,
+        topic: 'VPC and Subnets',
+        rating: 4,
+        minutes: '45',
+        explanation:
+          'Divided a /16 VPC CIDR into public and private subnets across two AZs cleanly.',
+      },
+    ]);
+    await dialog.getByTestId('save-understanding-day').click();
+    await expect(dialog.getByTestId('quiz-question-stage')).toBeVisible();
+    await expect(dialog.getByTestId('quiz-topic-chip')).toContainText('VPC and Subnets');
+    expect(mock.generateCalls).toBe(1);
+
+    // Click Back ("Edit topics") on Q1 -> returns to wrap-up!
+    const backBtn = dialog.getByTestId('quiz-back-btn');
+    await expect(backBtn).toBeEnabled();
+    await backBtn.click();
+    await expect(dialog.getByTestId('step-5-wrapup')).toBeVisible();
+
+    // Return without changing anything -> reuses existing questions (no extra API call)
+    await dialog.getByTestId('save-understanding-day').click();
+    await expect(dialog.getByTestId('quiz-question-stage')).toBeVisible();
+    expect(mock.generateCalls).toBe(1);
+
+    // Click Edit topics again, edit the topic to Docker layers -> regenerates tailored questions!
+    await dialog.getByTestId('quiz-back-btn').click();
+    await expect(dialog.getByTestId('step-5-wrapup')).toBeVisible();
+    await dialog.getByRole('button', { name: /Edit VPC and Subnets/i }).click();
+    // Advance skill -> edit topic -> rating -> time -> wrap-up
+    await expect(dialog.getByTestId('step-1-skill')).toBeVisible();
+    await dialog.getByTestId('skill-tile-1').click();
+    await expect(dialog.getByTestId('step-2-topic')).toBeVisible();
+    await dialog.getByTestId('topic-input').fill('Dockerfile multi-stage builds');
+    await dialog.getByTestId('next-to-understanding').click();
+    await expect(dialog.getByTestId('step-3-understanding')).toBeVisible();
+    await dialog.getByTestId('next-to-time').click();
+    await expect(dialog.getByTestId('step-4-time')).toBeVisible();
+    await dialog.getByTestId('finish-entry').click();
+    await expect(dialog.getByTestId('step-5-wrapup')).toBeVisible();
+
+    await dialog.getByTestId('save-understanding-day').click();
+    await expect(dialog.getByTestId('quiz-question-stage')).toBeVisible();
+    expect(mock.generateCalls).toBe(2);
+    await expect(dialog.getByTestId('quiz-topic-chip')).toContainText(
+      'Dockerfile multi-stage builds'
+    );
+
+    await assertCleanTelemetry(page, telemetry, 'back-to-edit and regenerate');
+  });
 });

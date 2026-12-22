@@ -128,7 +128,7 @@ export const APP_CONFIG = {
 
   /** AI Quiz (scoring v3) constants — zero magic numbers in domain, Lambda, or UI. */
   aiQuiz: {
-    promptVersion: 'v1.0.0',
+    promptVersion: 'v2.0.0',
     weights: {
       self: 35,
       quiz: 65,
@@ -142,8 +142,9 @@ export const APP_CONFIG = {
     topicBankedMinPercent: 70,
     minCountedQuestionsOverall: 3,
     maxQuestionsPerDay: 8,
-    maxTopicsQuizzed: 4,
+    maxTopicsQuizzed: 8,
     minQuestionsPerQuizzedTopic: 2,
+    minQuestionsPerQuizzedTopicWhenMany: 1,
     questionCountByMinutes: {
       under45: 3,
       under90: 4,
@@ -151,7 +152,7 @@ export const APP_CONFIG = {
     },
     unquizzedTopicRatingCap: 3 as UnderstandingRating,
     maxDisputesPerDay: 2,
-    maxGenerationAttemptsPerDay: 3,
+    maxGenerationAttemptsPerDay: 5,
     maxHistoryStemsPerTopic: 40,
     historyStemMaxChars: 160,
     similarityThreshold: 0.6,

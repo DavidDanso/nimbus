@@ -60,7 +60,7 @@ describe('domain/quiz/allocate — question scaling, merging, priority & daily c
     expect(res.totalQuestions).toBe(8);
   });
 
-  it('keeps only the top 4 topics with 2 questions each when 5 topics are logged, and returns the 5th as unquizzed', () => {
+  it('covers all 5 logged topics within the 8-question daily cap (2, 2, 2, 1, 1) without dropping the 5th', () => {
     const res = allocateQuestions([
       makeEntry('e1', 'T1', 60, 4),
       makeEntry('e2', 'T2', 60, 2),
@@ -68,13 +68,27 @@ describe('domain/quiz/allocate — question scaling, merging, priority & daily c
       makeEntry('e4', 'T4', 60, 3, { focusTopicId: 'ft-1' }),
       makeEntry('e5', 'T5', 90, 4),
     ]);
-    expect(res.quizzed).toHaveLength(4);
-    expect(res.quizzed.map((t) => t.count)).toEqual([2, 2, 2, 2]);
+    expect(res.quizzed).toHaveLength(5);
+    expect(res.quizzed.map((t) => t.count)).toEqual([2, 2, 2, 1, 1]);
     expect(res.totalQuestions).toBe(8);
-    // Priority: T4 (focus link), T2 (rating 2), T5 (rating 4, 90m), T1 (rating 4, 60m) -> T3 (rating 5) unquizzed
-    expect(res.quizzed.map((t) => t.topic)).toEqual(['T4', 'T2', 'T5', 'T1']);
-    expect(res.unquizzed.map((u) => u.topic)).toEqual(['T3']);
-    expect(res.unquizzedTopicKeys).toEqual(['t3']);
+    // Priority: T4 (focus link), T2 (rating 2), T5 (rating 4, 90m), T1 (rating 4, 60m), T3 (rating 5)
+    expect(res.quizzed.map((t) => t.topic)).toEqual(['T4', 'T2', 'T5', 'T1', 'T3']);
+    expect(res.unquizzed).toHaveLength(0);
+    expect(res.unquizzedTopicKeys).toEqual([]);
+  });
+
+  it('covers up to 8 logged topics (1 question each) and captures explanation text', () => {
+    const entries = Array.from({ length: 8 }, (_, i) =>
+      makeEntry(`e${i + 1}`, `Topic ${i + 1}`, 30, 4, {
+        explanation: `Learned core concept ${i + 1} in practice`,
+      })
+    );
+    const res = allocateQuestions(entries);
+    expect(res.quizzed).toHaveLength(8);
+    expect(res.quizzed.every((t) => t.count === 1)).toBe(true);
+    expect(res.quizzed[0].explanation).toContain('Learned core concept');
+    expect(res.totalQuestions).toBe(8);
+    expect(res.unquizzed).toHaveLength(0);
   });
 
   it('merges duplicate topicKey entries by summing minutes and taking lowest self rating', () => {

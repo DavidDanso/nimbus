@@ -26,6 +26,7 @@ export interface QuizQuestionsRequestTopic {
   skillTag: string;
   minutes: number;
   selfRating: number;
+  explanation?: string;
   unclear?: string;
   count: number;
   previousTopicPercent?: number | null;
@@ -36,6 +37,7 @@ export interface QuizQuestionsRequestTopic {
 export interface QuizQuestionsRequestPayload {
   date: string;
   topics: QuizQuestionsRequestTopic[];
+  dayTopics?: Array<{ topic: string; skillTag: string }>;
 }
 
 export interface QuizGradeRequestItem {

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { APP_CONFIG } from '../../../config/app-config';
 import {
   createInitialQuizMachineState,
   quizSessionReducer,
@@ -141,9 +142,10 @@ describe('domain/quiz/session-machine — reducer transitions & invariants', () 
     expect(state.disputes).toHaveLength(2);
   });
 
-  it('enforces max 3 generation attempts per day and transitions to unavailable', () => {
+  it('enforces max daily generation attempts and transitions to unavailable', () => {
+    const maxAttempts = APP_CONFIG.aiQuiz.maxGenerationAttemptsPerDay;
     let state = createInitialQuizMachineState();
-    for (let i = 1; i <= 3; i += 1) {
+    for (let i = 1; i <= maxAttempts; i += 1) {
       state = quizSessionReducer(state, { type: 'START_GENERATE', sessionId: 's1' });
       state = quizSessionReducer(state, {
         type: 'GENERATE_FAILURE',
@@ -151,7 +153,7 @@ describe('domain/quiz/session-machine — reducer transitions & invariants', () 
         retryable: true,
       });
     }
-    expect(state.generationAttempts).toBe(3);
+    expect(state.generationAttempts).toBe(maxAttempts);
     expect(state.status).toBe('unavailable');
     expect(state.errorRetryable).toBe(false);
   });

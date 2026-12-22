@@ -5,7 +5,7 @@ import type { LearningEntry, UnderstandingRating } from '../types';
 /**
  * Pure question allocation module for AI Quiz (v3).
  * Merges same-topicKey entries, scales 3–5 questions by minutes, and caps at 8 per day
- * across at most 4 prioritized topics (minimum 2 questions per quizzed topic).
+ * across ALL logged topics (up to 8 topics: min 2/topic for <=4 topics, min 1/topic for 5–8 topics).
  */
 
 export interface AllocatedQuizTopic {
@@ -14,6 +14,7 @@ export interface AllocatedQuizTopic {
   skillTag: string;
   minutes: number;
   selfRating: UnderstandingRating;
+  explanation: string;
   unclear: string;
   hasPriorityLink: boolean;
   desiredCount: number;
@@ -62,9 +63,31 @@ interface MergedTopicInternal {
   skillTag: string;
   minutes: number;
   selfRating: UnderstandingRating;
+  explanationParts: string[];
   unclearParts: string[];
   hasPriorityLink: boolean;
   firstIndex: number;
+}
+
+/**
+ * Deterministic fingerprint of today's logged learning entries used to detect
+ * whether the user actually edited topics/notes when pressing Back from the AI check.
+ */
+export function computeTopicsFingerprint(entries: readonly LearningEntry[]): string {
+  const parts = entries
+    .filter((e) => e.minutes > 0 && e.topic.trim().length > 0)
+    .map((e) =>
+      [
+        normalizeTopicKey(e.topicKey || e.topic),
+        e.skillTag.trim().toLowerCase(),
+        Math.round(e.minutes),
+        e.rating,
+        (e.explanation ?? '').trim().toLowerCase(),
+        (e.unclearText ?? '').trim().toLowerCase(),
+      ].join('|')
+    )
+    .sort();
+  return parts.join('||');
 }
 
 export function allocateQuestions(
@@ -100,6 +123,9 @@ export function allocateQuestions(
       if (hasPriority) {
         existing.hasPriorityLink = true;
       }
+      if (entry.explanation?.trim()) {
+        existing.explanationParts.push(entry.explanation.trim());
+      }
       if (entry.unclearText?.trim()) {
         existing.unclearParts.push(entry.unclearText.trim());
       }
@@ -110,6 +136,7 @@ export function allocateQuestions(
         skillTag: entry.skillTag,
         minutes,
         selfRating: entry.rating,
+        explanationParts: entry.explanation?.trim() ? [entry.explanation.trim()] : [],
         unclearParts: entry.unclearText?.trim() ? [entry.unclearText.trim()] : [],
         hasPriorityLink: hasPriority,
         firstIndex: idx,
@@ -169,6 +196,7 @@ export function allocateQuestions(
       skillTag: item.skillTag,
       minutes: item.minutes,
       selfRating: item.selfRating,
+      explanation: item.explanationParts.join('; '),
       unclear: item.unclearParts.join('; '),
       hasPriorityLink: item.hasPriorityLink,
       desiredCount: desired,
@@ -178,14 +206,20 @@ export function allocateQuestions(
 
   let total = allocated.reduce((sum, item) => sum + item.count, 0);
 
-  // Trim from lowest-priority topics first (round-robin pass from end to start),
-  // preserving the minimum of 2 questions per quizzed topic.
+  // When 5–8 topics are logged, drop the per-topic floor to 1 so EVERY logged topic is quizzed
+  // within the 8-question daily cap; for <=4 topics, keep the minimum of 2 per topic.
+  const minPerTopic =
+    allocated.length > Math.floor(cfg.maxQuestionsPerDay / cfg.minQuestionsPerQuizzedTopic)
+      ? cfg.minQuestionsPerQuizzedTopicWhenMany
+      : cfg.minQuestionsPerQuizzedTopic;
+
+  // Trim from lowest-priority topics first (round-robin pass from end to start).
   if (rawTotalDesired > cfg.maxQuestionsPerDay || total > cfg.maxQuestionsPerDay) {
     let madeProgress = true;
     while (total > cfg.maxQuestionsPerDay && madeProgress) {
       madeProgress = false;
       for (let i = allocated.length - 1; i >= 0 && total > cfg.maxQuestionsPerDay; i -= 1) {
-        if (allocated[i].count > cfg.minQuestionsPerQuizzedTopic) {
+        if (allocated[i].count > minPerTopic) {
           allocated[i].count -= 1;
           total -= 1;
           madeProgress = true;

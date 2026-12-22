@@ -17,7 +17,7 @@ import {
   reconcileOpenQuestionsForQuizDay,
   scheduleReRatesForDay,
 } from '../domain/learning';
-import { allocateQuestions } from '../domain/quiz/allocate';
+import { allocateQuestions, computeTopicsFingerprint } from '../domain/quiz/allocate';
 import {
   computeNextLocalMidnightIso,
   finalizeExpiredPendingDay,
@@ -263,16 +263,9 @@ export async function startPendingQuizDay(params: {
       db.pipelineLogs,
     ],
     async () => {
-      const existing = await db.goalDays.get(params.date);
-      if (existing) {
-        if (existing.result === 'pendingQuiz') {
-          const existingSession = await db.quizSessions.get(quizSessionIdForDate(params.date));
-          if (existingSession) {
-            savedDay = existing;
-            savedSession = existingSession;
-            return;
-          }
-        }
+      const existingDay = await db.goalDays.get(params.date);
+      const existingSession = await db.quizSessions.get(quizSessionIdForDate(params.date));
+      if (existingDay && (existingDay.result !== 'pendingQuiz' || existingSession?.submittedAt)) {
         throw new Error('This career day is closed and locked. Closed days cannot be modified.');
       }
 
@@ -329,6 +322,23 @@ export async function startPendingQuizDay(params: {
         return ev;
       });
 
+      const prevFingerprint =
+        existingDay && existingDay.result === 'pendingQuiz' && existingDay.entries
+          ? computeTopicsFingerprint(existingDay.entries)
+          : null;
+      const nextFingerprint = computeTopicsFingerprint(cleanedEntries);
+      const topicsUnchanged =
+        prevFingerprint !== null &&
+        prevFingerprint === nextFingerprint &&
+        Boolean(existingSession) &&
+        !existingSession?.submittedAt &&
+        (existingSession?.questions.length ?? 0) > 0;
+
+      const effectiveDeadlineAt =
+        existingDay?.result === 'pendingQuiz' && existingDay.pendingDeadlineAt
+          ? existingDay.pendingDeadlineAt
+          : deadlineAt;
+
       savedDay = {
         date: params.date,
         goalId: params.goal.id,
@@ -360,34 +370,45 @@ export async function startPendingQuizDay(params: {
           self: APP_CONFIG.aiQuiz.weights.self,
           quiz: APP_CONFIG.aiQuiz.weights.quiz,
         },
-        model: null,
-        promptVersion: APP_CONFIG.aiQuiz.promptVersion,
-        pendingDeadlineAt: deadlineAt,
+        model: topicsUnchanged ? existingSession!.model : null,
+        promptVersion: topicsUnchanged
+          ? existingSession!.promptVersion
+          : APP_CONFIG.aiQuiz.promptVersion,
+        pendingDeadlineAt: effectiveDeadlineAt,
         unquizzedTopicKeys: allocation.unquizzedTopicKeys,
       };
 
-      savedSession = {
-        id: quizSessionIdForDate(params.date),
-        date: params.date,
-        goalId: params.goal.id,
-        status: 'idle',
-        questions: [],
-        answers: {},
-        grades: [],
-        topicSummaries: {},
-        overallNote: null,
-        disputes: [],
-        generationAttempts: 0,
-        lastError: null,
-        model: null,
-        promptVersion: APP_CONFIG.aiQuiz.promptVersion,
-        usage: null,
-        startedAt: nowIso,
-        updatedAt: nowIso,
-        submittedAt: null,
-        gradedAt: null,
-        deadlineAt,
-      };
+      if (topicsUnchanged && existingSession) {
+        // User returned to wrap-up without editing topics/notes -> resume existing questions & autosaved answers
+        savedSession = {
+          ...existingSession,
+          updatedAt: nowIso,
+        };
+      } else {
+        // Fresh quiz OR user edited/added/removed topics -> clear old questions so fresh tailored ones generate
+        savedSession = {
+          id: quizSessionIdForDate(params.date),
+          date: params.date,
+          goalId: params.goal.id,
+          status: 'idle',
+          questions: [],
+          answers: {},
+          grades: [],
+          topicSummaries: {},
+          overallNote: null,
+          disputes: [],
+          generationAttempts: existingSession?.generationAttempts ?? 0,
+          lastError: null,
+          model: null,
+          promptVersion: APP_CONFIG.aiQuiz.promptVersion,
+          usage: existingSession?.usage ?? null,
+          startedAt: existingSession?.startedAt ?? nowIso,
+          updatedAt: nowIso,
+          submittedAt: null,
+          gradedAt: null,
+          deadlineAt: existingSession?.deadlineAt ?? effectiveDeadlineAt,
+        };
+      }
 
       await db.goalDays.put(savedDay);
       await db.quizSessions.put(savedSession);
@@ -618,6 +639,7 @@ export async function requestQuizQuestionsForSession(
       skillTag: t.skillTag,
       minutes: t.minutes,
       selfRating: t.selfRating,
+      explanation: t.explanation || undefined,
       unclear: t.unclear,
       count: t.count,
       previousTopicPercent: hist?.previousTopicPercent ?? null,
@@ -626,11 +648,17 @@ export async function requestQuizQuestionsForSession(
     };
   });
 
+  const dayTopics = day.entries.map((e) => ({
+    topic: e.topic,
+    skillTag: e.skillTag,
+  }));
+
   const apiRes = await generateQuizQuestions(
     token,
     {
       date: session.date,
       topics: requestTopics,
+      dayTopics,
     },
     deps
   );

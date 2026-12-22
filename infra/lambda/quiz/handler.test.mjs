@@ -7,6 +7,7 @@ import {
 } from './auth.mjs';
 import { createQuizHandler } from './handler.mjs';
 import { InMemoryUsageStore } from './limits.mjs';
+import { findOutOfScopeQuestionLeaks, inferEcosystemContext } from './scope-guard.mjs';
 
 const TEST_TOKEN = 'A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8S9t0U1v';
 const TEST_TOKEN_HASH = sha256Hex(TEST_TOKEN);
@@ -264,7 +265,7 @@ describe('infra/lambda/quiz — auth, limits, validation, similarity repair, fal
           )
         );
       } else {
-        // Repair round returns a genuinely distinct question
+        // Repair round returns a genuinely distinct, strictly in-scope VPC Routing question
         res.end(
           JSON.stringify(
             makeGeminiOkEnvelope({
@@ -274,14 +275,14 @@ describe('infra/lambda/quiz — auth, limits, validation, similarity repair, fal
                   topicKey: 'vpc routing',
                   angle: 'cost_vs_performance',
                   type: 'tradeoff',
-                  text: 'Compare using an S3 Gateway Endpoint against routing high-volume backup traffic through a NAT gateway across Availability Zones.',
-                  modelAnswer: 'An S3 Gateway Endpoint avoids NAT per-GB data processing charges and stays inside the AWS network without cross-AZ NAT bottlenecks.',
+                  text: 'When a VPC route table contains both a 10.0.0.0/16 local route and a more specific 10.0.2.0/24 route, how does longest-prefix matching evaluate traffic destined for 10.0.2.15?',
+                  modelAnswer: 'Route tables always pick the most specific matching CIDR prefix first, except the local VPC CIDR route takes precedence for intra-VPC traffic unless overridden by specific supported targets.',
                   rubric: [
-                    { point: 'Eliminates NAT per-GB processing cost', weight: 1 },
-                    { point: 'Updates route table prefix list', weight: 1 },
-                    { point: 'Avoids single-AZ NAT bottleneck', weight: 1 },
+                    { point: 'Longest-prefix match selects /24 over /16', weight: 1 },
+                    { point: 'Explain VPC local route precedence', weight: 1 },
+                    { point: 'Describe impact on subnet traffic flow', weight: 1 },
                   ],
-                  commonMistake: 'Paying for an Interface Endpoint when a free Gateway Endpoint suffices for S3.',
+                  commonMistake: 'Assuming rules are evaluated top-to-bottom like firewall rules.',
                 },
               ],
             })
@@ -321,13 +322,13 @@ describe('infra/lambda/quiz — auth, limits, validation, similarity repair, fal
     assert.equal(res.statusCode, 200);
     assert.equal(callCount, 2);
     const body = JSON.parse(res.body);
-    assert.match(body.topics[0].questions[0].text, /S3 Gateway Endpoint/i);
+    assert.match(body.topics[0].questions[0].text, /longest-prefix/i);
 
     // Log redaction check: zero prompts, answers, tokens, or API keys in logs
     const serializedLogs = JSON.stringify(logs);
     assert.ok(!serializedLogs.includes(TEST_TOKEN));
     assert.ok(!serializedLogs.includes(TEST_API_KEY));
-    assert.ok(!serializedLogs.includes('S3 Gateway Endpoint'));
+    assert.ok(!serializedLogs.includes('longest-prefix'));
   });
 
   it('switches automatically to GEMINI_FALLBACK_MODEL on 404 from primary model', async () => {
@@ -502,5 +503,178 @@ describe('infra/lambda/quiz — auth, limits, validation, similarity repair, fal
     assert.equal(res.statusCode, 502);
     assert.equal(attempts, 2);
     assert.equal(JSON.parse(res.body).error.retryable, true);
+  });
+
+  it('infers exact cloud/tool ecosystem (Azure Virtual Machines != AWS EC2, Docker, Linux, CI/CD)', () => {
+    assert.equal(
+      inferEcosystemContext({ topic: 'Virtual Machines', skillTag: 'Networking' }).ecosystem,
+      'Microsoft Azure'
+    );
+    assert.equal(
+      inferEcosystemContext({ topic: 'VPC and Subnets', skillTag: 'Networking' }).ecosystem,
+      'AWS'
+    );
+    assert.equal(
+      inferEcosystemContext({ topic: 'Multi-stage Dockerfile caching', skillTag: 'Docker' }).ecosystem,
+      'Docker & Containers'
+    );
+    assert.equal(
+      inferEcosystemContext({ topic: 'systemd units and journalctl', skillTag: 'Linux' }).ecosystem,
+      'Linux Systems'
+    );
+    assert.equal(
+      inferEcosystemContext({ topic: 'GitHub Actions matrix builds', skillTag: 'CI/CD' }).ecosystem,
+      'CI/CD'
+    );
+  });
+
+  it('catches and repairs out-of-scope service leaks (e.g., NAT Gateway when only VPC and Subnets were logged)', async () => {
+    let callCount = 0;
+    let repairPromptText = '';
+    stubBehavior = (_req, res, info) => {
+      callCount += 1;
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      if (callCount === 1) {
+        // Model mistakenly asks about NAT Gateway even though learner only logged VPC and Subnets
+        res.end(
+          JSON.stringify(
+            makeGeminiOkEnvelope({
+              topics: [
+                {
+                  topicKey: 'vpc and subnets',
+                  questions: [
+                    {
+                      id: 't1-q1',
+                      angle: 'cost_vs_performance',
+                      type: 'scenario',
+                      text: 'Why add a NAT Gateway per Availability Zone instead of one central NAT Gateway?',
+                      modelAnswer: 'Avoids cross-AZ NAT charges and improves resilience.',
+                      rubric: [
+                        { point: 'Cross-AZ data cost', weight: 1 },
+                        { point: 'AZ fault isolation', weight: 1 },
+                        { point: 'Private subnet egress', weight: 1 },
+                      ],
+                      commonMistake: 'Single NAT Gateway across AZs.',
+                    },
+                  ],
+                },
+              ],
+            })
+          )
+        );
+      } else {
+        repairPromptText = info.body.contents[0].parts[0].text;
+        res.end(
+          JSON.stringify(
+            makeGeminiOkEnvelope({
+              replacements: [
+                {
+                  id: 't1-q1',
+                  topicKey: 'vpc and subnets',
+                  angle: 'cost_vs_performance',
+                  type: 'scenario',
+                  text: 'A team sized their VPC as a /24 and split it into four /26 subnets across two AZs, leaving almost no room to add new subnets. How should they plan CIDR sizing so future workloads fit cleanly?',
+                  modelAnswer: 'Choose a larger VPC CIDR like /16 and allocate appropriately sized subnet blocks per AZ while leaving contiguous unallocated space for future tiers.',
+                  rubric: [
+                    { point: 'Recognize reserved IPs per subnet', weight: 1 },
+                    { point: 'Avoid exhausting VPC CIDR upfront', weight: 1 },
+                    { point: 'Reserve contiguous CIDR space for future subnets', weight: 1 },
+                  ],
+                  commonMistake: 'Carving 100% of the VPC CIDR into initial subnets.',
+                },
+              ],
+            })
+          )
+        );
+      }
+    };
+
+    const { handler } = buildHandler();
+    const res = await handler(
+      makeEvent({
+        method: 'POST',
+        path: '/v1/quiz/questions',
+        body: {
+          date: '2026-12-22',
+          topics: [
+            {
+              topicKey: 'vpc and subnets',
+              topic: 'VPC and Subnets',
+              skillTag: 'Networking',
+              minutes: 45,
+              selfRating: 4,
+              explanation: 'Learned how VPC CIDR blocks divide into smaller subnets across AZs.',
+              count: 1,
+            },
+          ],
+        },
+      })
+    );
+
+    assert.equal(res.statusCode, 200);
+    assert.equal(callCount, 2);
+    assert.match(repairPromptText, /REJECTED_OUT_OF_SCOPE_LEAK/i);
+    assert.match(repairPromptText, /NAT Gateway/i);
+    const body = JSON.parse(res.body);
+    assert.doesNotMatch(body.topics[0].questions[0].text, /NAT Gateway/i);
+    assert.match(body.topics[0].questions[0].text, /CIDR/i);
+
+    // Direct guard check: no leaks remain in repaired output
+    const remainingLeaks = findOutOfScopeQuestionLeaks(body.topics, ['VPC and Subnets', 'Networking']);
+    assert.equal(remainingLeaks.length, 0);
+  });
+
+  it('accepts 5 topics totaling 8 questions in a single merged daily check', async () => {
+    stubBehavior = (_req, res) => {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      const mkQ = (id, topic) => ({
+        id,
+        angle: 'troubleshooting',
+        type: 'scenario',
+        text: `Diagnose a mid-level failure strictly inside ${topic} during a production change.`,
+        modelAnswer: `Trace ${topic} behavior step by step, verify configuration, and validate recovery.`,
+        rubric: [
+          { point: `Identify root cause in ${topic}`, weight: 1 },
+          { point: 'Explain observable symptom', weight: 1 },
+          { point: 'Verify safe fix', weight: 1 },
+        ],
+        commonMistake: 'Guessing instead of checking state.',
+      });
+      res.end(
+        JSON.stringify(
+          makeGeminiOkEnvelope({
+            topics: [
+              { topicKey: 't1', questions: [mkQ('t1-q1', 'Docker layers'), mkQ('t1-q2', 'Docker layers')] },
+              { topicKey: 't2', questions: [mkQ('t2-q1', 'Linux systemd'), mkQ('t2-q2', 'Linux systemd')] },
+              { topicKey: 't3', questions: [mkQ('t3-q1', 'GitHub Actions'), mkQ('t3-q2', 'GitHub Actions')] },
+              { topicKey: 't4', questions: [mkQ('t4-q1', 'VPC Subnets')] },
+              { topicKey: 't5', questions: [mkQ('t5-q1', 'Azure VMs')] },
+            ],
+          })
+        )
+      );
+    };
+
+    const { handler } = buildHandler();
+    const res = await handler(
+      makeEvent({
+        method: 'POST',
+        path: '/v1/quiz/questions',
+        body: {
+          date: '2026-12-22',
+          topics: [
+            { topicKey: 't1', topic: 'Docker layers', skillTag: 'Docker', minutes: 60, selfRating: 3, count: 2 },
+            { topicKey: 't2', topic: 'Linux systemd', skillTag: 'Linux', minutes: 60, selfRating: 3, count: 2 },
+            { topicKey: 't3', topic: 'GitHub Actions', skillTag: 'CI/CD', minutes: 60, selfRating: 3, count: 2 },
+            { topicKey: 't4', topic: 'VPC Subnets', skillTag: 'Networking', minutes: 30, selfRating: 4, count: 1 },
+            { topicKey: 't5', topic: 'Azure VMs', skillTag: 'Azure', minutes: 30, selfRating: 4, count: 1 },
+          ],
+        },
+      })
+    );
+    assert.equal(res.statusCode, 200);
+    const body = JSON.parse(res.body);
+    assert.equal(body.topics.length, 5);
+    assert.equal(body.promptVersion, 'v2.0.0');
   });
 });
