@@ -160,6 +160,39 @@ async function completeOnboarding(page: Page, greensNeeded?: string): Promise<vo
   await page.getByRole('button', { name: /Confirm & open Nimbus/i }).click();
   await expect(page).toHaveURL(/\/$/);
   await expect(page.getByRole('heading', { name: /Money Today/i })).toBeVisible();
+
+  // Anchor goal creation to 09:00 local time and cutoff to 23:00 so tests stay open after 21:00 local time
+  await page.evaluate(async () => {
+    await new Promise<void>((resolve, reject) => {
+      const req = indexedDB.open('nimbus_db');
+      req.onerror = () => reject(req.error);
+      req.onsuccess = () => {
+        const idb = req.result;
+        const tx = idb.transaction(['goals', 'settings'], 'readwrite');
+        const gStore = tx.objectStore('goals');
+        const sStore = tx.objectStore('settings');
+        const getGoals = gStore.getAll();
+        getGoals.onsuccess = () => {
+          const now = new Date();
+          const morning = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 9, 0, 0).toISOString();
+          for (const g of getGoals.result) {
+            gStore.put({ ...g, createdAt: morning });
+          }
+        };
+        const getSetting = sStore.get('default');
+        getSetting.onsuccess = () => {
+          if (getSetting.result) {
+            sStore.put({ ...getSetting.result, careerCutoffTime: '23:00' });
+          }
+        };
+        tx.oncomplete = () => {
+          idb.close();
+          resolve();
+        };
+        tx.onerror = () => reject(tx.error);
+      };
+    });
+  });
 }
 
 async function setTheme(page: Page, theme: 'light' | 'dark'): Promise<void> {

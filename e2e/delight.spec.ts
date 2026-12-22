@@ -121,7 +121,20 @@ test.describe('Nimbus Stage C Delight Pass E2E', () => {
     await completeOnboarding(page);
     await installMockQuizApi(page, { seedToken: true });
 
-    // 1. Theme toggle works in both directions from the sidebar button (auto-waiting for View Transition)
+    // 1. Snowfall canvas renders at full viewport size in full motion and toggles cleanly via sidebar button
+    const snowCanvas = page.getByTestId('snowfall-canvas');
+    await expect(snowCanvas).toBeVisible();
+    const snowBox = await snowCanvas.boundingBox();
+    expect(snowBox).not.toBeNull();
+    expect(snowBox!.width).toBeGreaterThanOrEqual(1200);
+    expect(snowBox!.height).toBeGreaterThanOrEqual(800);
+
+    await page.getByTestId('sidebar-snowfall-toggle').click();
+    await expect(snowCanvas).toHaveCount(0);
+    await page.getByTestId('sidebar-snowfall-toggle').click();
+    await expect(snowCanvas).toBeVisible();
+
+    // 2. Theme toggle works in both directions from the sidebar button (auto-waiting for View Transition)
     await page.getByTestId('sidebar-theme-toggle').click();
     await expect(page.locator('html')).toHaveAttribute('data-theme', /^(light|dark)$/);
     const firstTheme = await page.locator('html').getAttribute('data-theme');
@@ -233,8 +246,9 @@ test.describe('Nimbus Stage C Delight Pass E2E', () => {
       await page.goto(route);
       await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
 
-      // Aurora must not render when motion is off
+      // Aurora and snowfall canvas must not render when motion is off
       await expect(page.locator('[data-aurora-tone]')).toHaveCount(0);
+      await expect(page.getByTestId('snowfall-canvas')).toHaveCount(0);
 
       // No running CSS/WAAPI animations remain
       const runningCount = await page.evaluate(

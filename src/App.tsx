@@ -49,6 +49,7 @@ import { QuickAddModal, type QuickAddMode } from './components/money/QuickAddMod
 import { CloseDayModal } from './components/money/CloseDayModal';
 import { ErrorBoundary, StorageUnavailableScreen } from './components/ui/ErrorBoundary';
 import { PageSkeleton } from './components/ui/Skeleton';
+import { SnowfallOverlay } from './components/ui/SnowfallOverlay';
 import {
   loadCareerLogModal,
   loadCareerPage,
@@ -93,6 +94,7 @@ function NimbusAppContent({ settings }: NimbusAppContentProps) {
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [paletteMounted, setPaletteMounted] = useState(false);
+  const [flurryNonce, setFlurryNonce] = useState(0);
   const [statusBanner, setStatusBanner] = useState<(StatusBannerConfig & { id: number }) | null>(null);
   const toastSeqRef = useRef(0);
   const prevTodayCareerStatusRef = useRef<{ date: string; status: CareerDayStatus } | null>(null);
@@ -168,6 +170,7 @@ function NimbusAppContent({ settings }: NimbusAppContentProps) {
 
   const isOnboarded = Boolean(settings.onboardingCompleted);
   const soundEnabled = Boolean(settings.sound);
+  const snowfallEnabled = settings.snowfall !== false;
 
   // Request persistent storage automatically once onboarding is completed
   useStoragePersistence(isOnboarded);
@@ -378,6 +381,14 @@ function NimbusAppContent({ settings }: NimbusAppContentProps) {
     [showToast]
   );
 
+  const handleToggleSnowfall = useCallback(() => {
+    const next = !snowfallEnabled;
+    void db.settings.update('default', { snowfall: next });
+    if (next) {
+      setFlurryNonce((n) => n + 1);
+    }
+  }, [snowfallEnabled]);
+
   const handleExportBackupFromPalette = useCallback(() => {
     void downloadNimbusBackup(today).then(() => {
       showToast(`Exported nimbus-backup-${today}.json.`);
@@ -539,26 +550,48 @@ function NimbusAppContent({ settings }: NimbusAppContentProps) {
 
   if (!settings.onboardingCompleted) {
     return (
-      <Suspense
-        fallback={
-          <div className="mx-auto max-w-[640px] px-4 py-12">
-            <PageSkeleton />
-          </div>
-        }
-      >
-        <Routes>
-          <Route path="/onboarding" element={<OnboardingPage />} />
-          <Route path="*" element={<Navigate to="/onboarding" replace />} />
-        </Routes>
-      </Suspense>
+      <>
+        <SnowfallOverlay
+          enabled={snowfallEnabled}
+          resolvedTheme={resolvedTheme}
+          flurryNonce={flurryNonce}
+        />
+        <Suspense
+          fallback={
+            <div className="mx-auto max-w-[640px] px-4 py-12">
+              <PageSkeleton />
+            </div>
+          }
+        >
+          <Routes>
+            <Route
+              path="/onboarding"
+              element={
+                <OnboardingPage
+                  snowfallEnabled={snowfallEnabled}
+                  onToggleSnowfall={handleToggleSnowfall}
+                />
+              }
+            />
+            <Route path="*" element={<Navigate to="/onboarding" replace />} />
+          </Routes>
+        </Suspense>
+      </>
     );
   }
 
   return (
     <>
+      <SnowfallOverlay
+        enabled={snowfallEnabled}
+        resolvedTheme={resolvedTheme}
+        flurryNonce={flurryNonce}
+      />
       <AppShell
         auroraTone={auroraTone}
         resolvedTheme={resolvedTheme}
+        snowfallEnabled={snowfallEnabled}
+        onToggleSnowfall={handleToggleSnowfall}
         onQuickToggleTheme={handleQuickToggleTheme}
         onOpenCommandPalette={openCommandPalette}
         onOpenShortcuts={() => setShortcutsOpen(true)}
@@ -749,6 +782,8 @@ function NimbusAppContent({ settings }: NimbusAppContentProps) {
             currentTheme={settings.theme}
             resolvedTheme={resolvedTheme}
             currentMotionLevel={motionLevel}
+            snowfallEnabled={snowfallEnabled}
+            onToggleSnowfall={handleToggleSnowfall}
             onNavigate={goToRoute}
             onNewExpense={() => openQuickExpense()}
             onNewIncome={() => openQuickIncome()}

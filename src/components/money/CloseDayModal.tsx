@@ -203,7 +203,7 @@ export function CloseDayModal({ open, date, onClose, onClosed }: CloseDayModalPr
               )}
               <span>{closeDaySoundEnabled ? 'Sound on' : 'Sound muted'}</span>
             </button>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center justify-end gap-2 ml-auto">
               <button
                 type="button"
                 onClick={onClose}

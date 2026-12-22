@@ -13,6 +13,7 @@ import {
   Search,
   Settings,
   SlidersHorizontal,
+  Snowflake,
   Sun,
   Target,
   Wallet,
@@ -29,6 +30,8 @@ export interface CommandPaletteProps {
   currentTheme: ThemePreference;
   resolvedTheme: 'light' | 'dark';
   currentMotionLevel: MotionLevel;
+  snowfallEnabled: boolean;
+  onToggleSnowfall: () => void;
   onNavigate: (path: string) => void;
   onNewExpense: () => void;
   onNewIncome: () => void;
@@ -128,6 +131,8 @@ export function CommandPalette({
   today,
   resolvedTheme,
   currentMotionLevel,
+  snowfallEnabled,
+  onToggleSnowfall,
   onNavigate,
   onNewExpense,
   onNewIncome,
@@ -383,6 +388,15 @@ export function CommandPalette({
                     label={resolvedTheme === 'dark' ? 'Switch to Light theme' : 'Switch to Dark theme'}
                     icon={resolvedTheme === 'dark' ? Sun : Moon}
                     onSelect={() => run(() => onToggleTheme(resolvedTheme === 'dark' ? 'light' : 'dark'))}
+                    animateHighlight={animateUi}
+                  />
+                  <PaletteRow
+                    value={snowfallEnabled ? 'Pause snowfall' : 'Start snowfall'}
+                    keywords={['snow', 'winter', 'flakes', 'weather', 'animation', 'toggle']}
+                    label={snowfallEnabled ? 'Pause snowfall' : 'Start snowfall'}
+                    hint={snowfallEnabled ? 'On' : 'Off'}
+                    icon={Snowflake}
+                    onSelect={() => run(onToggleSnowfall)}
                     animateHighlight={animateUi}
                   />
                   {!osPrefersReduced && (

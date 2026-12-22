@@ -281,6 +281,15 @@ export function validateBackupJson(rawText: string): BackupValidationResult {
       error: 'Backup settings record has an invalid closeDaySound value.',
     };
   }
+  if (
+    firstSettings.snowfall !== undefined &&
+    typeof firstSettings.snowfall !== 'boolean'
+  ) {
+    return {
+      ok: false,
+      error: 'Backup settings record has an invalid snowfall value.',
+    };
+  }
 
   // Validate categories
   for (const cat of tables.categories as unknown[]) {

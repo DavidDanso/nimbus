@@ -292,7 +292,7 @@ test.describe('Nimbus Stage A Baseline E2E (production preview + CSP)', () => {
     await expect(sidebar).toHaveCSS('position', 'sticky');
     await page.evaluate(() => window.scrollTo(0, 500));
     const sidebarTopAfterScroll = await sidebar.evaluate(
-      (el) => Math.round(el.getBoundingClientRect().top)
+      (el) => Math.round(el.getBoundingClientRect().top) || 0
     );
     expect(sidebarTopAfterScroll).toBe(0);
 

@@ -323,8 +323,8 @@ export function MoneyPage({
     <div className="space-y-6">
       {/* Compact Header + Focused Action Area */}
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Money</h1>
+        <div className="min-w-0">
+          <h1 className="nimbus-page-title font-semibold tracking-tight">Money</h1>
           <p className="mt-0.5 text-sm" style={{ color: 'var(--text-muted)' }}>
             {period === 'day'
               ? isSelectedDayClosed
@@ -423,12 +423,12 @@ export function MoneyPage({
           })}
         </div>
 
-        <div className="flex items-center justify-between sm:justify-end gap-2">
+        <div className="flex flex-wrap items-center justify-between sm:justify-end gap-2">
           {anchorDate !== today && (
             <button
               type="button"
               onClick={() => setAnchorDate(today)}
-              className="rounded-lg border px-2.5 py-1 text-xs font-medium"
+              className="rounded-lg border px-2.5 py-1 text-xs font-medium shrink-0"
               style={{
                 backgroundColor: 'var(--bg-subtle)',
                 borderColor: 'var(--border-subtle)',
@@ -438,12 +438,12 @@ export function MoneyPage({
               Today
             </button>
           )}
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-1.5 min-w-0 flex-1 sm:flex-initial">
             <button
               type="button"
               onClick={() => navigatePeriod(-1)}
               aria-label={`Previous ${period}`}
-              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border transition-colors"
+              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border transition-colors"
               style={{
                 backgroundColor: 'var(--bg-canvas)',
                 borderColor: 'var(--border-subtle)',
@@ -451,7 +451,7 @@ export function MoneyPage({
             >
               <ChevronLeft className="h-4 w-4" aria-hidden="true" />
             </button>
-            <span className="font-mono-num text-xs sm:text-sm font-medium min-w-[172px] text-center">
+            <span className="font-mono-num text-xs sm:text-sm font-medium min-w-0 flex-1 sm:flex-initial sm:min-w-[172px] text-center truncate">
               {periodFilter.label}
             </span>
             <button
@@ -459,7 +459,7 @@ export function MoneyPage({
               onClick={() => navigatePeriod(1)}
               disabled={anchorDate >= today}
               aria-label={`Next ${period}`}
-              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border transition-colors disabled:opacity-35"
+              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border transition-colors disabled:opacity-35"
               style={{
                 backgroundColor: 'var(--bg-canvas)',
                 borderColor: 'var(--border-subtle)',
@@ -623,7 +623,7 @@ export function MoneyPage({
                     <div
                       data-flip-money-total="true"
                       data-confetti-origin="money"
-                      className="font-mono-num text-4xl font-bold tracking-tight leading-none"
+                      className="font-mono-num nimbus-hero-net font-bold tracking-tight break-words"
                       style={{
                         color:
                           dayTotals.net >= 0

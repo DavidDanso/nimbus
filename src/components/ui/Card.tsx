@@ -86,6 +86,7 @@ export function Card({
       ref={cardRef}
       id={id}
       data-testid={testId}
+      data-snow-surface="card"
       onPointerEnter={depthEnabled ? handlePointerEnter : undefined}
       onPointerMove={depthEnabled ? handlePointerMove : undefined}
       onPointerLeave={depthEnabled ? handlePointerLeave : undefined}

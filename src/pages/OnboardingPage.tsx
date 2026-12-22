@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ArrowLeft, ArrowRight, Check, Lock, Plus, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Check, Lock, Plus, Snowflake, X } from 'lucide-react';
 import { APP_CONFIG } from '../config/app-config';
 import { CLOUD_ENGINEER_SKILLS, db } from '../db/database';
 import { SUPPORTED_CURRENCIES, formatMoney } from '../domain/currencies';
@@ -10,7 +10,15 @@ import type { CurrencyCode, Goal } from '../domain/types';
 
 const DEFAULT_SELECTED_SKILLS = CLOUD_ENGINEER_SKILLS.slice(0, 8);
 
-export function OnboardingPage() {
+interface OnboardingPageProps {
+  snowfallEnabled?: boolean;
+  onToggleSnowfall?: () => void;
+}
+
+export function OnboardingPage({
+  snowfallEnabled = true,
+  onToggleSnowfall,
+}: OnboardingPageProps) {
   const navigate = useNavigate();
   const today = useToday();
   const minDeadline = addDays(today, APP_CONFIG.defaults.minDeadlineOffsetDays);
@@ -167,9 +175,9 @@ export function OnboardingPage() {
     >
       <div className="w-full max-w-[640px]">
         {/* Brand & Progress Header */}
-        <div className="mb-8 flex items-center justify-between">
-          <div className="flex items-center gap-2.5">
-            <svg width="26" height="26" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <div className="mb-8 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <svg width="26" height="26" viewBox="0 0 24 24" fill="none" aria-hidden="true" className="shrink-0">
               <rect width="24" height="24" rx="6" fill="var(--brand-fill-white)" />
               <path
                 d="M6.5 14.5C6.5 12.8431 7.84315 11.5 9.5 11.5C9.68 11.5 9.856 11.516 10.027 11.546C10.562 9.93 12.086 8.75 13.875 8.75C16.084 8.75 17.875 10.541 17.875 12.75C17.875 12.84 17.872 12.929 17.866 13.017C18.54 13.41 19 14.14 19 14.98C19 16.234 17.984 17.25 16.73 17.25H9.25C7.731 17.25 6.5 16.019 6.5 14.5Z"
@@ -178,9 +186,27 @@ export function OnboardingPage() {
             </svg>
             <span className="text-base font-semibold tracking-tight">Nimbus</span>
           </div>
-          <span className="font-mono-num text-xs" style={{ color: 'var(--text-muted)' }}>
-            Step {step} of 3
-          </span>
+          <div className="flex items-center gap-2.5 shrink-0">
+            <span className="font-mono-num text-xs" style={{ color: 'var(--text-muted)' }}>
+              Step {step} of 3
+            </span>
+            {onToggleSnowfall && (
+              <button
+                type="button"
+                onClick={onToggleSnowfall}
+                aria-label={snowfallEnabled ? 'Pause snowfall' : 'Start snowfall'}
+                data-testid="onboarding-snowfall-toggle"
+                className="btn-tactile inline-flex h-9 w-9 sm:h-9 sm:w-9 items-center justify-center rounded-lg border transition-colors"
+                style={{
+                  backgroundColor: snowfallEnabled ? 'var(--accent-soft)' : 'var(--bg-surface)',
+                  borderColor: snowfallEnabled ? 'var(--accent-solid)' : 'var(--border-subtle)',
+                  color: snowfallEnabled ? 'var(--accent-text)' : 'var(--text-muted)',
+                }}
+              >
+                <Snowflake className="h-4 w-4" aria-hidden="true" />
+              </button>
+            )}
+          </div>
         </div>
 
         {/* Step Indicator */}
@@ -221,7 +247,8 @@ export function OnboardingPage() {
 
         {/* Main Card */}
         <main
-          className="rounded-[var(--radius-card)] border p-6 sm:p-8"
+          data-snow-surface="hero"
+          className="rounded-[var(--radius-card)] border p-5 sm:p-8"
           style={{
             backgroundColor: 'var(--bg-surface)',
             borderColor: 'var(--border-subtle)',
@@ -331,7 +358,7 @@ export function OnboardingPage() {
                 />
               </div>
 
-              <div className="mt-8 flex items-center justify-between gap-3">
+              <div className="mt-8 flex flex-wrap items-center justify-between gap-3">
                 <button
                   type="button"
                   onClick={() => setStep(1)}
@@ -345,7 +372,7 @@ export function OnboardingPage() {
                   <ArrowLeft className="h-4 w-4" aria-hidden="true" />
                   Back
                 </button>
-                <div className="flex items-center gap-2.5">
+                <div className="flex flex-wrap items-center gap-2.5">
                   <button
                     type="button"
                     onClick={() => {
@@ -520,7 +547,7 @@ export function OnboardingPage() {
                       }
                     }}
                     placeholder="Add a custom skill tag"
-                    className="flex-1 rounded-lg border px-3 py-1.5 text-sm"
+                    className="min-w-0 flex-1 rounded-lg border px-3 py-1.5 text-sm"
                     style={{
                       backgroundColor: 'var(--bg-canvas)',
                       borderColor: 'var(--border-strong)',
@@ -597,7 +624,7 @@ export function OnboardingPage() {
                 </p>
               )}
 
-              <div className="flex items-center justify-between gap-3 pt-1">
+              <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
                 <button
                   type="button"
                   onClick={() => setStep(2)}

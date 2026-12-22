@@ -12,6 +12,7 @@ import {
   RefreshCw,
   Search,
   Settings,
+  Snowflake,
   Sun,
   Target,
   Wallet,
@@ -42,6 +43,8 @@ interface AppShellProps {
   children: ReactNode;
   auroraTone: AmbientTone;
   resolvedTheme: 'light' | 'dark';
+  snowfallEnabled: boolean;
+  onToggleSnowfall: () => void;
   onQuickToggleTheme: (originEl: HTMLElement | null) => void;
   onOpenCommandPalette: () => void;
   onOpenShortcuts: () => void;
@@ -82,6 +85,8 @@ export function AppShell({
   children,
   auroraTone,
   resolvedTheme,
+  snowfallEnabled,
+  onToggleSnowfall,
   onQuickToggleTheme,
   onOpenCommandPalette,
   onOpenShortcuts,
@@ -327,6 +332,60 @@ export function AppShell({
 
           <button
             type="button"
+            onClick={onToggleSnowfall}
+            aria-label={snowfallEnabled ? 'Pause snowfall' : 'Start snowfall'}
+            title={
+              level === 'off'
+                ? 'Motion is off — enable motion in Settings for snowfall'
+                : snowfallEnabled
+                  ? 'Snowfall on — click to pause'
+                  : 'Snowfall off — click to start'
+            }
+            data-testid="sidebar-snowfall-toggle"
+            className={`btn-tactile flex w-full items-center rounded-lg px-2.5 py-2 text-xs font-medium transition-colors hover:bg-black/5 dark:hover:bg-white/5 ${
+              collapsed ? 'justify-center' : 'justify-between'
+            }`}
+            style={{
+              color:
+                snowfallEnabled && level !== 'off'
+                  ? 'var(--accent-text)'
+                  : 'var(--text-muted)',
+            }}
+          >
+            <span className="flex items-center gap-2">
+              <Snowflake
+                className={`h-4 w-4 shrink-0 ${
+                  snowfallEnabled && level === 'full' ? 'nimbus-snowflake-spin' : ''
+                }`}
+                aria-hidden="true"
+              />
+              {!collapsed && <span>Snowfall</span>}
+            </span>
+            {!collapsed && (
+              <span
+                className="font-mono-num rounded-full border px-1.5 py-0.5 text-[10px] font-semibold"
+                style={{
+                  backgroundColor:
+                    snowfallEnabled && level !== 'off'
+                      ? 'var(--accent-soft)'
+                      : 'var(--bg-surface)',
+                  borderColor:
+                    snowfallEnabled && level !== 'off'
+                      ? 'var(--accent-solid)'
+                      : 'var(--border-subtle)',
+                  color:
+                    snowfallEnabled && level !== 'off'
+                      ? 'var(--accent-text)'
+                      : 'var(--text-muted)',
+                }}
+              >
+                {snowfallEnabled && level !== 'off' ? 'On' : 'Off'}
+              </span>
+            )}
+          </button>
+
+          <button
+            type="button"
             onClick={(e) => onQuickToggleTheme(e.currentTarget)}
             aria-label={resolvedTheme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
             data-testid="sidebar-theme-toggle"
@@ -403,7 +462,30 @@ export function AppShell({
             </span>
           )}
         </div>
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={onToggleSnowfall}
+            aria-label={snowfallEnabled ? 'Pause snowfall' : 'Start snowfall'}
+            data-testid="mobile-snowfall-toggle"
+            className="btn-tactile inline-flex h-11 w-11 items-center justify-center rounded-lg border"
+            style={{
+              backgroundColor:
+                snowfallEnabled && level !== 'off'
+                  ? 'var(--accent-soft)'
+                  : 'var(--bg-subtle)',
+              borderColor:
+                snowfallEnabled && level !== 'off'
+                  ? 'var(--accent-solid)'
+                  : 'var(--border-subtle)',
+              color:
+                snowfallEnabled && level !== 'off'
+                  ? 'var(--accent-text)'
+                  : 'var(--text-secondary)',
+            }}
+          >
+            <Snowflake className="h-4 w-4" aria-hidden="true" />
+          </button>
           <button
             type="button"
             onClick={onOpenCommandPalette}

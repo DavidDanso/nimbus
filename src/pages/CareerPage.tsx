@@ -352,9 +352,9 @@ export function CareerPage({
     <div className="space-y-6">
       {/* Goal Header */}
       <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-        <div>
-          <div className="flex items-center gap-2.5">
-            <h1 className="text-2xl font-semibold tracking-tight">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <h1 className="nimbus-page-title font-semibold tracking-tight">
               {currentGoal.jobTitle}
             </h1>
             {progress.isCompleted && (
@@ -436,7 +436,7 @@ export function CareerPage({
                 >
                   <PenLine className="h-4 w-4" aria-hidden="true" />
                   Log today
-                  <kbd className="font-mono-num ml-1 rounded border border-current/25 px-1.5 py-0.5 text-[11px] opacity-80">
+                  <kbd className="fine-pointer-only font-mono-num ml-1 rounded border border-current/25 px-1.5 py-0.5 text-[11px] opacity-80">
                     L
                   </kbd>
                 </button>
@@ -450,7 +450,7 @@ export function CareerPage({
             >
               <PenLine className="h-4 w-4" aria-hidden="true" />
               Log career day
-              <kbd className="font-mono-num ml-1 rounded border border-current/25 px-1.5 py-0.5 text-[11px] opacity-80">
+              <kbd className="fine-pointer-only font-mono-num ml-1 rounded border border-current/25 px-1.5 py-0.5 text-[11px] opacity-80">
                 L
               </kbd>
             </button>
@@ -482,12 +482,12 @@ export function CareerPage({
 
       {/* Day Navigator for inspecting or late-logging up to 7 days back */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 min-w-0">
           <button
             type="button"
             onClick={() => setSelectedDate((d) => addDays(d, -1))}
             aria-label="Previous day"
-            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border"
+            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border"
             style={{
               backgroundColor: 'var(--bg-surface)',
               borderColor: 'var(--border-subtle)',
@@ -495,7 +495,7 @@ export function CareerPage({
           >
             <ChevronLeft className="h-4 w-4" aria-hidden="true" />
           </button>
-          <span className="font-mono-num text-sm font-medium">
+          <span className="font-mono-num text-xs sm:text-sm font-medium truncate">
             {formatDisplayDate(selectedDate)}
           </span>
           <button
@@ -503,7 +503,7 @@ export function CareerPage({
             onClick={() => setSelectedDate((d) => (d < today ? addDays(d, 1) : d))}
             disabled={selectedDate >= today}
             aria-label="Next day"
-            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border disabled:opacity-40"
+            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border disabled:opacity-40"
             style={{
               backgroundColor: 'var(--bg-surface)',
               borderColor: 'var(--border-subtle)',

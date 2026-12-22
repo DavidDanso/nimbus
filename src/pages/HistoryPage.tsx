@@ -322,8 +322,8 @@ export function HistoryPage({
     <div className="space-y-6">
       {/* Header + Top Money | Career Toggle */}
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight">History</h1>
+        <div className="min-w-0">
+          <h1 className="nimbus-page-title font-semibold tracking-tight">History</h1>
           <p className="mt-0.5 text-sm" style={{ color: 'var(--text-secondary)' }}>
             Inspect daily logs, calendar patterns, saved Coach notes, and period trends.
           </p>
@@ -449,7 +449,7 @@ export function HistoryPage({
           })}
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 min-w-0">
           <button
             type="button"
             onClick={() => {
@@ -457,7 +457,7 @@ export function HistoryPage({
               setAnchorDate((d) => stepHistoryAnchor(period, d, -1, today));
             }}
             aria-label={`Previous ${period}`}
-            className="btn-tactile inline-flex h-8 w-8 items-center justify-center rounded-lg border"
+            className="btn-tactile inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border"
             style={{
               backgroundColor: 'var(--bg-surface)',
               borderColor: 'var(--border-subtle)',
@@ -465,7 +465,7 @@ export function HistoryPage({
           >
             <ChevronLeft className="h-4 w-4" aria-hidden="true" />
           </button>
-          <span className="font-mono-num text-sm font-medium min-w-[180px] text-center">
+          <span className="font-mono-num text-xs sm:text-sm font-medium min-w-0 flex-1 sm:flex-initial sm:min-w-[180px] text-center truncate">
             {periodRange.label}
           </span>
           <button
@@ -476,7 +476,7 @@ export function HistoryPage({
               setAnchorDate((d) => stepHistoryAnchor(period, d, 1, today));
             }}
             aria-label={`Next ${period}`}
-            className="btn-tactile inline-flex h-8 w-8 items-center justify-center rounded-lg border disabled:opacity-40"
+            className="btn-tactile inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border disabled:opacity-40"
             style={{
               backgroundColor: 'var(--bg-surface)',
               borderColor: 'var(--border-subtle)',

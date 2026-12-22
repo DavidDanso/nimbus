@@ -413,7 +413,7 @@ export function DashboardPage({
         className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between"
       >
         <div>
-          <h1 className="text-2xl font-bold tracking-tight">
+          <h1 className="nimbus-page-title font-bold tracking-tight">
             {getGreeting(now)}
           </h1>
           <div className="mt-0.5 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-sm" style={{ color: 'var(--text-muted)' }}>
@@ -451,7 +451,7 @@ export function DashboardPage({
               >
                 <Plus className="h-4 w-4" aria-hidden="true" />
                 Expense
-                <kbd className="font-mono-num ml-1 rounded border border-current/25 px-1.5 py-0.5 text-[11px] opacity-80">
+                <kbd className="fine-pointer-only font-mono-num ml-1 rounded border border-current/25 px-1.5 py-0.5 text-[11px] opacity-80">
                   E
                 </kbd>
               </button>
@@ -468,7 +468,7 @@ export function DashboardPage({
                 <Plus className="h-4 w-4" aria-hidden="true" />
                 Income
                 <kbd
-                  className="font-mono-num ml-1 rounded border px-1.5 py-0.5 text-[11px]"
+                  className="fine-pointer-only font-mono-num ml-1 rounded border px-1.5 py-0.5 text-[11px]"
                   style={{
                     backgroundColor: 'var(--bg-subtle)',
                     borderColor: 'var(--border-subtle)',
@@ -756,6 +756,7 @@ export function DashboardPage({
         <motion.div {...entrance(1)} className="lg:col-span-7 flex flex-col">
           <section
             data-testid="hero-money-today"
+            data-snow-surface="hero"
             className="flex-1 flex flex-col justify-between gap-5 rounded-[var(--radius-hero)] p-5 sm:p-6 text-white"
             style={{
               background: 'var(--hero-harbor)',
@@ -1017,6 +1018,7 @@ export function DashboardPage({
         <motion.div {...entrance(2)} className="lg:col-span-5 flex flex-col">
           <section
             data-testid="hero-career-streak"
+            data-snow-surface="hero"
             className="flex-1 flex flex-col justify-between gap-5 rounded-[var(--radius-hero)] p-5 sm:p-6 text-white"
             style={{
               background: 'var(--hero-ember)',

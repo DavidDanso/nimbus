@@ -12,6 +12,7 @@ import {
   RefreshCw,
   Share2,
   Smartphone,
+  Snowflake,
   Sparkles,
   Sun,
   Trash2,
@@ -321,6 +322,12 @@ export function SettingsPage() {
     await db.settings.update('default', { sound: !settings.sound });
   };
 
+  const snowfallEnabled = settings.snowfall !== false;
+
+  const toggleSnowfall = async () => {
+    await db.settings.update('default', { snowfall: !snowfallEnabled });
+  };
+
   const handleMotionLevelChange = async (next: MotionLevel) => {
     if (osPrefersReduced && next === 'full') return;
     await db.settings.update('default', { motionLevel: next });
@@ -433,7 +440,7 @@ export function SettingsPage() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-semibold tracking-tight">Settings</h1>
+        <h1 className="nimbus-page-title font-semibold tracking-tight">Settings</h1>
         <p className="mt-1 text-sm" style={{ color: 'var(--text-secondary)' }}>
           Appearance, currency lock, spending cap, categories, career preferences, and local backups.
         </p>
@@ -573,16 +580,61 @@ export function SettingsPage() {
         </div>
 
         <div
-          className="flex items-center justify-between border-t pt-4"
+          className="flex items-center justify-between gap-3 border-t pt-4"
           style={{ borderColor: 'var(--border-subtle)' }}
         >
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-2.5 min-w-0 flex-1">
+            <Snowflake
+              className="h-4 w-4 shrink-0"
+              style={{
+                color:
+                  snowfallEnabled && effectiveMotionLevel !== 'off'
+                    ? 'var(--accent-text)'
+                    : 'var(--text-muted)',
+              }}
+              aria-hidden="true"
+            />
+            <div className="min-w-0">
+              <div className="text-sm font-medium">Winter snowfall</div>
+              <div className="text-xs" style={{ color: 'var(--text-muted)' }}>
+                {effectiveMotionLevel === 'off'
+                  ? 'Paused while Motion is set to Off. Raise Motion to Subtle or Full to enjoy snowfall.'
+                  : 'Drifting snow that gently stacks on cards as you work. Sweep across snowdrifts to brush powder.'}
+              </div>
+            </div>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            data-testid="settings-snowfall-toggle"
+            aria-checked={snowfallEnabled}
+            onClick={() => void toggleSnowfall()}
+            className="compact-target inline-flex h-7 w-12 shrink-0 items-center rounded-full border p-0.5 transition-colors"
+            style={{
+              backgroundColor: snowfallEnabled ? 'var(--accent-solid)' : 'var(--track-inactive)',
+              borderColor: 'var(--border-strong)',
+            }}
+          >
+            <span className="visually-hidden">Toggle winter snowfall</span>
+            <span
+              className={`h-5 w-5 rounded-full bg-white shadow transition-transform ${
+                snowfallEnabled ? 'translate-x-5' : 'translate-x-0'
+              }`}
+            />
+          </button>
+        </div>
+
+        <div
+          className="flex items-center justify-between gap-3 border-t pt-4"
+          style={{ borderColor: 'var(--border-subtle)' }}
+        >
+          <div className="flex items-center gap-2.5 min-w-0 flex-1">
             {settings.sound ? (
-              <Volume2 className="h-4 w-4" style={{ color: 'var(--accent-text)' }} aria-hidden="true" />
+              <Volume2 className="h-4 w-4 shrink-0" style={{ color: 'var(--accent-text)' }} aria-hidden="true" />
             ) : (
-              <VolumeX className="h-4 w-4" style={{ color: 'var(--text-muted)' }} aria-hidden="true" />
+              <VolumeX className="h-4 w-4 shrink-0" style={{ color: 'var(--text-muted)' }} aria-hidden="true" />
             )}
-            <div>
+            <div className="min-w-0">
               <div className="text-sm font-medium">Subtle sound feedback</div>
               <div className="text-xs" style={{ color: 'var(--text-muted)' }}>
                 Off by default. Plays quiet synthesized tones on saves, emerald days, and milestones.
@@ -594,7 +646,7 @@ export function SettingsPage() {
             role="switch"
             aria-checked={settings.sound}
             onClick={() => void toggleSound()}
-            className="compact-target inline-flex h-7 w-12 items-center rounded-full border p-0.5 transition-colors"
+            className="compact-target inline-flex h-7 w-12 shrink-0 items-center rounded-full border p-0.5 transition-colors"
             style={{
               backgroundColor: settings.sound ? 'var(--accent-solid)' : 'var(--track-inactive)',
               borderColor: 'var(--border-strong)',
@@ -698,7 +750,7 @@ export function SettingsPage() {
             className="hidden"
           />
 
-          <span className="text-xs ml-auto" style={{ color: 'var(--text-muted)' }}>
+          <span className="text-xs w-full sm:w-auto sm:ml-auto" style={{ color: 'var(--text-muted)' }}>
             Last backup:{' '}
             <strong className="font-mono-num" style={{ color: 'var(--text-primary)' }}>
               {settings.lastBackupAt ? formatDateWithYear(settings.lastBackupAt) : 'Never'}
