@@ -121,13 +121,31 @@ test.describe('Nimbus Stage C Delight Pass E2E', () => {
     await completeOnboarding(page);
     await installMockQuizApi(page, { seedToken: true });
 
-    // 1. Snowfall canvas renders at full viewport size in full motion and toggles cleanly via sidebar button
+    // 1. Snowfall canvas renders at full viewport size in full motion, stays painted while scrolling, and toggles cleanly
     const snowCanvas = page.getByTestId('snowfall-canvas');
     await expect(snowCanvas).toBeVisible();
     const snowBox = await snowCanvas.boundingBox();
     expect(snowBox).not.toBeNull();
     expect(snowBox!.width).toBeGreaterThanOrEqual(1200);
     expect(snowBox!.height).toBeGreaterThanOrEqual(800);
+
+    // Confirm canvas keeps rendering non-blank snow pixels across active scrolling
+    await page.evaluate(() => window.scrollTo(0, 180));
+    await page.waitForTimeout(120);
+    const hasPixelsWhileScrolling = await snowCanvas.evaluate((el) => {
+      const c = el as HTMLCanvasElement;
+      const ctx = c.getContext('2d');
+      if (!ctx || c.width === 0 || c.height === 0) return false;
+      const data = ctx.getImageData(0, 0, c.width, c.height).data;
+      let nonZero = 0;
+      for (let i = 3; i < data.length; i += 64) {
+        if (data[i] > 10) nonZero += 1;
+        if (nonZero >= 20) return true;
+      }
+      return false;
+    });
+    expect(hasPixelsWhileScrolling).toBe(true);
+    await page.evaluate(() => window.scrollTo(0, 0));
 
     await page.getByTestId('sidebar-snowfall-toggle').click();
     await expect(snowCanvas).toHaveCount(0);

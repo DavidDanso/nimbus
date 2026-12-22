@@ -318,12 +318,22 @@ export function SnowfallOverlay({
       return id;
     };
 
+    const trackedElementsRef: {
+      current: Array<{ id: string; el: HTMLElement; kind: SnowSurfaceKind }>;
+    } = { current: [] };
+
     const resizeCanvas = () => {
       const vw = window.innerWidth;
       const vh = window.innerHeight;
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      canvas.width = Math.max(1, Math.round(vw * dpr));
-      canvas.height = Math.max(1, Math.round(vh * dpr));
+      const nextW = Math.max(1, Math.round(vw * dpr));
+      const nextH = Math.max(1, Math.round(vh * dpr));
+
+      // Only reallocate GPU backing store when pixel dimensions actually change (never wipe on scroll!)
+      if (canvas.width !== nextW || canvas.height !== nextH) {
+        canvas.width = nextW;
+        canvas.height = nextH;
+      }
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
       if (!worldRef.current) {
@@ -338,44 +348,38 @@ export function SnowfallOverlay({
       }
     };
 
-    const scanSurfaces = () => {
+    /**
+     * Discovers all `[data-snow-surface]` DOM elements outside modals and registers
+     * their ledges. Runs only on mount, route change, resize, and DOM mutations —
+     * NEVER during scroll — so scrolling never stutters or clears the canvas.
+     */
+    const discoverSurfaces = () => {
       const world = worldRef.current;
       if (!world) return;
       const vw = window.innerWidth;
       const vh = window.innerHeight;
       const isMobile = vw < 1024;
-      const minTopClearance = isMobile ? 68 : 22;
-      const maxBottomClearance = isMobile ? vh - 68 : vh - 22;
 
-      const surfaces: SnowSurfaceInput[] = [];
       const nodes = document.querySelectorAll<HTMLElement>('[data-snow-surface]');
+      const tracked: Array<{ id: string; el: HTMLElement; kind: SnowSurfaceKind }> = [];
+      const surfaces: SnowSurfaceInput[] = [];
 
       for (let i = 0; i < nodes.length; i += 1) {
         const el = nodes[i];
-        // Skip anything inside a modal dialog so top-layer modals remain clean
         if (el.closest('dialog')) continue;
-
         const rect = el.getBoundingClientRect();
-        if (
-          rect.width < 130 ||
-          rect.height < 40 ||
-          rect.top < minTopClearance ||
-          rect.top > maxBottomClearance ||
-          rect.right < 20 ||
-          rect.left > vw - 20
-        ) {
-          continue;
-        }
+        if (rect.width < 130 || rect.height < 40) continue;
 
-        const attr = el.dataset.snowSurface;
-        const kind: SnowSurfaceKind = attr === 'hero' ? 'hero' : 'card';
+        const id = getStableId(el);
+        const kind: SnowSurfaceKind = el.dataset.snowSurface === 'hero' ? 'hero' : 'card';
         const maxDepth =
           kind === 'hero'
             ? SNOW_PHYSICS_CONFIG.heroMaxDepth
             : SNOW_PHYSICS_CONFIG.cardMaxDepth;
 
+        tracked.push({ id, el, kind });
         surfaces.push({
-          id: getStableId(el),
+          id,
           left: Math.max(0, rect.left),
           top: rect.top,
           width: Math.min(vw, rect.right) - Math.max(0, rect.left),
@@ -385,7 +389,6 @@ export function SnowfallOverlay({
         });
       }
 
-      // Add a gentle ground drift along the bottom of desktop viewports (skip mobile nav seam so bottom tabs stay spotless)
       if (!isMobile) {
         const sidebarEl = document.querySelector<HTMLElement>('[data-testid="desktop-sidebar"]');
         const sidebarRight = sidebarEl
@@ -402,28 +405,72 @@ export function SnowfallOverlay({
         });
       }
 
+      trackedElementsRef.current = tracked;
       syncSnowLedges(world, surfaces, {
         initialDustingRatio: levelRef.current === 'subtle' ? 0.24 : 0.44,
       });
     };
 
+    /**
+     * Lightweight per-frame position sync: updates each tracked ledge's live viewport
+     * coordinates inside the main RAF loop so snowdrifts stay glued 1:1 to cards while
+     * scrolling without ever wiping the canvas or querying the DOM.
+     */
+    const updateLedgePositions = (world: SnowWorld) => {
+      const vw = world.width;
+      const vh = world.height;
+      const isMobile = vw < 1024;
+      const minTopClearance = isMobile ? 64 : 18;
+      const maxBottomClearance = isMobile ? vh - 64 : vh - 18;
+
+      const tracked = trackedElementsRef.current;
+      for (let i = 0; i < tracked.length; i += 1) {
+        const item = tracked[i];
+        const ledge = world.ledges.get(item.id);
+        if (!ledge) continue;
+        if (!item.el.isConnected) {
+          ledge.visible = false;
+          continue;
+        }
+        const rect = item.el.getBoundingClientRect();
+        const isVisible =
+          rect.width >= 130 &&
+          rect.height >= 40 &&
+          rect.top >= minTopClearance &&
+          rect.top <= maxBottomClearance &&
+          rect.right >= 20 &&
+          rect.left <= vw - 20;
+
+        ledge.visible = isVisible;
+        if (isVisible) {
+          ledge.left = Math.max(0, rect.left);
+          ledge.top = rect.top;
+        }
+      }
+
+      const ground = world.ledges.get('viewport-ground');
+      if (ground) {
+        ground.visible = !isMobile;
+        ground.top = vh - 1;
+      }
+    };
+
     resizeCanvas();
-    scanSurfaces();
+    discoverSurfaces();
 
-    // Also re-scan shortly after route hydration / lazy chunk settle
-    const earlyRescanTimer = window.setTimeout(scanSurfaces, 60);
-    const initialRescanTimer = window.setTimeout(scanSurfaces, 280);
-    const secondRescanTimer = window.setTimeout(scanSurfaces, 750);
+    // Also re-discover shortly after route hydration / lazy chunk settle
+    const earlyRescanTimer = window.setTimeout(discoverSurfaces, 60);
+    const initialRescanTimer = window.setTimeout(discoverSurfaces, 280);
+    const secondRescanTimer = window.setTimeout(discoverSurfaces, 750);
 
-    let scrollSyncQueued = false;
-    const handleScrollOrResize = () => {
-      if (scrollSyncQueued) return;
-      scrollSyncQueued = true;
-      window.requestAnimationFrame(() => {
-        scrollSyncQueued = false;
+    let resizeTimer: number | null = null;
+    const handleResize = () => {
+      if (resizeTimer !== null) return;
+      resizeTimer = window.setTimeout(() => {
+        resizeTimer = null;
         resizeCanvas();
-        scanSurfaces();
-      });
+        discoverSurfaces();
+      }, 120);
     };
 
     let mutationTimer: number | null = null;
@@ -431,7 +478,7 @@ export function SnowfallOverlay({
       if (mutationTimer !== null) return;
       mutationTimer = window.setTimeout(() => {
         mutationTimer = null;
-        scanSurfaces();
+        discoverSurfaces();
       }, 220);
     });
     const mainRoot = document.getElementById('root');
@@ -463,8 +510,7 @@ export function SnowfallOverlay({
       pointerRef.current.vy = 0;
     };
 
-    window.addEventListener('resize', handleScrollOrResize, { passive: true });
-    window.addEventListener('scroll', handleScrollOrResize, { passive: true });
+    window.addEventListener('resize', handleResize, { passive: true });
     window.addEventListener('pointermove', handlePointerMove, { passive: true });
     window.addEventListener('pointerleave', handlePointerLeave, { passive: true });
 
@@ -485,6 +531,9 @@ export function SnowfallOverlay({
       const world = worldRef.current;
       const theme = themeRef.current;
       const mode = levelRef.current === 'subtle' ? 'subtle' : 'full';
+
+      // Keep snowdrifts locked 1:1 to scrolling cards every frame without wiping the canvas
+      updateLedgePositions(world);
 
       // Decay pointer velocity smoothly between move events
       pointerRef.current.vx *= Math.max(0, 1 - 10 * dt);
@@ -517,8 +566,9 @@ export function SnowfallOverlay({
         ctx.fill();
       }
 
-      // 2. Draw accumulated snowdrifts resting on cards, heroes, and bottom floor
+      // 2. Draw accumulated snowdrifts resting on visible cards, heroes, and bottom floor
       for (const ledge of world.ledges.values()) {
+        if (!ledge.visible) continue;
         drawSnowLedge(ctx, ledge, theme, grainRef.current.pattern, world.time);
       }
 
@@ -578,10 +628,10 @@ export function SnowfallOverlay({
       window.clearTimeout(earlyRescanTimer);
       window.clearTimeout(initialRescanTimer);
       window.clearTimeout(secondRescanTimer);
+      if (resizeTimer !== null) window.clearTimeout(resizeTimer);
       if (mutationTimer !== null) window.clearTimeout(mutationTimer);
       mutationObserver.disconnect();
-      window.removeEventListener('resize', handleScrollOrResize);
-      window.removeEventListener('scroll', handleScrollOrResize);
+      window.removeEventListener('resize', handleResize);
       window.removeEventListener('pointermove', handlePointerMove);
       window.removeEventListener('pointerleave', handlePointerLeave);
     };
@@ -595,7 +645,12 @@ export function SnowfallOverlay({
       aria-hidden="true"
       data-testid="snowfall-canvas"
       className="pointer-events-none fixed inset-0 z-[15] block h-dvh w-dvw select-none"
-      style={{ width: '100dvw', height: '100dvh', contain: 'layout style' }}
+      style={{
+        width: '100dvw',
+        height: '100dvh',
+        contain: 'layout style',
+        transform: 'translateZ(0)',
+      }}
     />
   );
 }

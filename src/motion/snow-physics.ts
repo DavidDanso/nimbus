@@ -38,6 +38,8 @@ export interface SnowLedge {
   drapeOffsets: Float32Array;
   /** Cached visual sparkle offset seed. */
   seed: number;
+  /** False when scrolled temporarily out of viewport; preserves accumulated snow until scrolled back. */
+  visible: boolean;
 }
 
 export interface SnowFlake {
@@ -183,6 +185,7 @@ export function createSnowLedge(
     heights,
     drapeOffsets,
     seed,
+    visible: true,
   };
 }
 
@@ -544,15 +547,18 @@ export function stepSnowWorld(
     Math.cos(world.time * 0.13) * 6;
   world.wind += (targetWind - world.wind) * Math.min(1, dt * 2.5);
 
-  // Interactive pointer brush across snowdrifts (full motion only)
+  // Interactive pointer brush across visible snowdrifts (full motion only)
   if (mode === 'full' && pointer?.active) {
     for (const ledge of world.ledges.values()) {
+      if (!ledge.visible) continue;
       brushSnowLedge(ledge, pointer, world.puffs, rng);
     }
   }
 
-  // Sort ledges top-to-bottom for deterministic landing checks
-  const sortedLedges = Array.from(world.ledges.values()).sort((a, b) => a.top - b.top);
+  // Sort visible ledges top-to-bottom for deterministic landing checks
+  const sortedLedges = Array.from(world.ledges.values())
+    .filter((l) => l.visible)
+    .sort((a, b) => a.top - b.top);
   let landedCount = 0;
 
   for (let i = 0; i < world.flakes.length; i += 1) {
